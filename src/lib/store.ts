@@ -1,13 +1,13 @@
 import { AppState, Categories, PersonEntry, Loan } from './types';
 
 export const DEFAULT_CATS: Categories = {
-  in: { Salary: '💼', Business: '🏪', Gift: '🎁', Other: '✨' },
-  out: { Food: '🍛', Rent: '🏠', Travel: '🚌', Bills: '💡', Shopping: '🛍️', Health: '💊', Other: '📦' },
+  in: {},
+  out: {},
 };
 
 export const DEFAULT_ACCOUNTS = ['Cash', 'Bank'];
 
-export const STORAGE_KEY = 'khata-v1';
+export const STORAGE_KEY = 'rbooks-v1';
 
 export const LOAN_LABELS: Record<string, string> = {
   gave: 'I lent money', took: 'I borrowed money', got: 'Received repayment', paid: 'I repaid',
@@ -15,12 +15,6 @@ export const LOAN_LABELS: Record<string, string> = {
 export const LOAN_SHORT: Record<string, string> = {
   gave: 'Lent', took: 'Borrowed', got: 'Received back', paid: 'Repaid',
 };
-
-export const EMOJI_GRID = [
-  '🍛','☕','🛒','🏠','💡','🚌','⛽','💊','🎬','🎁','📱','👕',
-  '📚','✈️','💼','🏪','💰','📈','🧾','🛠️','🐾','💇','🍼','🙏',
-  '🚗','✨','📦','🏷️',
-];
 
 /** Pad to local ISO date */
 export function isoDate(d = new Date()): string {
@@ -68,11 +62,11 @@ export function buildPeopleList(state: AppState): PersonEntry[] {
 export function loadState(): AppState {
   if (typeof window === 'undefined') return makeDefault();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('khata-v1');
     if (!raw) return makeDefault();
     const s: AppState = JSON.parse(raw);
     // back-compat
-    if (!s.cats) s.cats = DEFAULT_CATS;
+    if (!s.cats) s.cats = { in: {}, out: {} };
     if (!s.loans) s.loans = [];
     if (!s.people) s.people = [];
     if (!s.accts) s.accts = [{ n: 'Cash' }, { n: 'Bank' }];
@@ -94,12 +88,12 @@ export function saveState(s: AppState): void {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {}
 }
 
-function makeDefault(): AppState {
+export function makeDefault(): AppState {
   return {
     accts: [{ n: 'Cash' }, { n: 'Bank' }],
     tx: [],
     loans: [],
     people: [],
-    cats: { ...DEFAULT_CATS },
+    cats: { in: {}, out: {} },
   };
 }
