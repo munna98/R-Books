@@ -44,16 +44,16 @@ export default function LoansView({
       <QuickRow
         actions={[
           {
-            label: 'I lent',
-            color: 'var(--green)',
+            label: 'You Gave',
+            color: 'var(--red)',
             icon: <Plus size={16} strokeWidth={2.4} />,
             onClick: () => openLoan('gave'),
           },
           {
-            label: 'I borrowed',
-            color: 'var(--red)',
+            label: 'You Got',
+            color: 'var(--green)',
             icon: <Plus size={16} strokeWidth={2.4} />,
-            onClick: () => openLoan('took'),
+            onClick: () => openLoan('got'),
           },
         ]}
       />
@@ -151,17 +151,17 @@ function PersonDetails({
   const actions =
     n > 0
       ? [
-          { label: 'Received back', color: 'var(--green)', onClick: () => openLoan('got', p.name, Math.abs(n)) },
-          { label: 'Lent more', color: 'var(--red)', onClick: () => openLoan('gave', p.name) },
+          { label: `You Got ${inr(Math.abs(n))}`, color: 'var(--green)', onClick: () => openLoan('got', p.name, Math.abs(n)) },
+          { label: '+ You Gave', color: 'var(--red)', onClick: () => openLoan('gave', p.name) },
         ]
       : n < 0
       ? [
-          { label: 'I repaid', color: 'var(--red)', onClick: () => openLoan('paid', p.name, Math.abs(n)) },
-          { label: 'Borrowed more', color: 'var(--green)', onClick: () => openLoan('took', p.name) },
+          { label: `You Gave ${inr(Math.abs(n))}`, color: 'var(--red)', onClick: () => openLoan('gave', p.name, Math.abs(n)) },
+          { label: '+ You Got', color: 'var(--green)', onClick: () => openLoan('got', p.name) },
         ]
       : [
-          { label: 'I lent', color: 'var(--green)', onClick: () => openLoan('gave', p.name) },
-          { label: 'I borrowed', color: 'var(--red)', onClick: () => openLoan('took', p.name) },
+          { label: '+ You Gave', color: 'var(--red)', onClick: () => openLoan('gave', p.name) },
+          { label: '+ You Got', color: 'var(--green)', onClick: () => openLoan('got', p.name) },
         ];
 
   return (

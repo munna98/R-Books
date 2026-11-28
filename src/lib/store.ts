@@ -10,10 +10,16 @@ export const DEFAULT_ACCOUNTS = ['Cash', 'Bank'];
 export const STORAGE_KEY = 'rbooks-v1';
 
 export const LOAN_LABELS: Record<string, string> = {
-  gave: 'I lent money', took: 'I borrowed money', got: 'Received repayment', paid: 'I repaid',
+  gave: 'You Gave',
+  got: 'You Got',
+  took: 'You Got',
+  paid: 'You Gave',
 };
 export const LOAN_SHORT: Record<string, string> = {
-  gave: 'Lent', took: 'Borrowed', got: 'Received back', paid: 'Repaid',
+  gave: 'Gave',
+  got: 'Got',
+  took: 'Got',
+  paid: 'Gave',
 };
 
 /** Pad to local ISO date */

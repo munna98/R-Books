@@ -60,32 +60,43 @@ export default function AddLoanSheet({
     onClose();
   }
 
-  const KINDS: LoanKind[] = ['gave', 'took', 'got', 'paid'];
+  const isGave = kind === 'gave' || kind === 'paid';
 
   return (
     <Sheet open={open} onClose={onClose}>
       <GrabHandle />
-      <h3 style={{ margin: '0 0 14px', fontWeight: 700, fontSize: '1.1rem' }}>
-        {LOAN_LABELS[kind]}
+      <h3 style={{ margin: '0 0 12px', fontWeight: 700, fontSize: '1.15rem' }}>
+        {isGave ? 'You Gave' : 'You Got'}
       </h3>
 
-      {/* Kind selector */}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 14, overflowX: 'auto' }}>
-        {KINDS.map(k => (
-          <button
-            key={k}
-            onClick={() => setKind(k)}
-            style={{
-              flexShrink: 0, padding: '8px 14px', borderRadius: 20,
-              fontWeight: 600, fontSize: '.82rem',
-              background: kind === k ? 'var(--accent)' : 'var(--bg)',
-              color: kind === k ? 'var(--on-acc)' : 'var(--mute)',
-              transition: 'all .15s',
-            }}
-          >
-            {LOAN_LABELS[k]}
-          </button>
-        ))}
+      {/* Kind selector (2 options: You Gave / You Got) */}
+      <div style={{ display: 'flex', background: 'var(--bg)', borderRadius: 14, padding: 4, marginBottom: 14 }}>
+        <button
+          type="button"
+          onClick={() => setKind('gave')}
+          style={{
+            flex: 1, padding: '10px 0', borderRadius: 11, fontWeight: 700, fontSize: '.9rem',
+            background: isGave ? 'var(--card)' : 'transparent',
+            color: isGave ? 'var(--red)' : 'var(--mute)',
+            boxShadow: isGave ? '0 1px 4px rgba(0,0,0,.12)' : 'none',
+            border: 0, cursor: 'pointer', transition: 'all .15s',
+          }}
+        >
+          You Gave
+        </button>
+        <button
+          type="button"
+          onClick={() => setKind('got')}
+          style={{
+            flex: 1, padding: '10px 0', borderRadius: 11, fontWeight: 700, fontSize: '.9rem',
+            background: !isGave ? 'var(--card)' : 'transparent',
+            color: !isGave ? 'var(--green)' : 'var(--mute)',
+            boxShadow: !isGave ? '0 1px 4px rgba(0,0,0,.12)' : 'none',
+            border: 0, cursor: 'pointer', transition: 'all .15s',
+          }}
+        >
+          You Got
+        </button>
       </div>
 
       {/* Person field */}
