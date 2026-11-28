@@ -1,16 +1,19 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus, Minus, ReceiptText, Trash2 } from 'lucide-react';
+import { Plus, Minus, ReceiptText, Trash2, Pencil } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { inr, isoDate, r2, sum } from '@/lib/store';
 import { Card, ListRow, MonthNav, QuickRow } from '@/components/ui';
 import CategoryIcon from '@/components/CategoryIcon';
+import type { Transaction } from '@/lib/types';
 
 export default function HomeView({
   openAdd,
+  openEdit,
 }: {
   openAdd: (k: 'in' | 'out') => void;
+  openEdit: (t: Transaction) => void;
 }) {
   const { state, total, accBal, monthTx, accounts, delTx } = useKhata();
   const today = isoDate();
@@ -147,23 +150,53 @@ export default function HomeView({
                   onClick={() => setOpenId(openId === t.id ? null : t.id)}
                   right={
                     openId === t.id ? (
-                      <button
-                        onClick={e => { e.stopPropagation(); delTx(t.id); setOpenId(null); }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          padding: '6px 12px',
-                          border: '1px solid var(--red)',
-                          borderRadius: 10,
-                          color: 'var(--red)',
-                          fontSize: '.8rem',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <Trash2 size={13} />
-                        <span>Delete</span>
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <button
+                          onClick={e => {
+                            e.stopPropagation();
+                            openEdit(t);
+                            setOpenId(null);
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '6px 12px',
+                            border: '1.5px solid var(--accent)',
+                            background: 'var(--bg)',
+                            borderRadius: 10,
+                            color: 'var(--accent)',
+                            fontSize: '.8rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Pencil size={13} />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          onClick={e => {
+                            e.stopPropagation();
+                            delTx(t.id);
+                            setOpenId(null);
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '6px 12px',
+                            border: '1.5px solid var(--red)',
+                            borderRadius: 10,
+                            color: 'var(--red)',
+                            fontSize: '.8rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Trash2 size={13} />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     ) : (
                       <span
                         className="num"

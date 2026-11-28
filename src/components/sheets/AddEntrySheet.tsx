@@ -6,20 +6,22 @@ import { useKhata } from '@/context/KhataContext';
 import { isoDate, DEFAULT_ACCOUNTS } from '@/lib/store';
 import { ChipRow, GrabHandle, PrimaryBtn, Seg, Sheet } from '@/components/ui';
 import CategoryIcon from '@/components/CategoryIcon';
-import type { TxKind } from '@/lib/types';
+import type { Transaction, TxKind } from '@/lib/types';
 
 const NUMPAD = ['1','2','3','4','5','6','7','8','9','.','0','⌫'];
 
 export default function AddEntrySheet({
   open,
   initialKind,
+  editTx,
   onClose,
 }: {
   open: boolean;
   initialKind: TxKind;
+  editTx?: Transaction | null;
   onClose: () => void;
 }) {
-  const { state, addTx, addCategory } = useKhata();
+  const { state, addTx, updateTx, addCategory } = useKhata();
 
   const [kind, setKind] = useState<TxKind>(initialKind);
   const [amount, setAmount] = useState('');
@@ -31,26 +33,39 @@ export default function AddEntrySheet({
   const [dropOpen, setDropOpen] = useState(false);
   const catRef = useRef<HTMLInputElement>(null);
 
-  // Reset when opened
+  // Reset or fill when opened
   useEffect(() => {
     if (open) {
-      setKind(initialKind);
-      setAmount('');
-      const firstCat = Object.keys(state.cats[initialKind])[0] || '';
-      setCat(firstCat);
-      setCatQ(firstCat);
-      setAccount('Cash');
-      setDate(isoDate());
-      setNote('');
-      setDropOpen(false);
+      if (editTx) {
+        setKind(editTx.k);
+        setAmount(String(editTx.a));
+        setCat(editTx.c);
+        setCatQ(editTx.c);
+        setAccount(editTx.ac);
+        setDate(editTx.d);
+        setNote(editTx.note || '');
+        setDropOpen(false);
+      } else {
+        setKind(initialKind);
+        setAmount('');
+        const firstCat = Object.keys(state.cats[initialKind])[0] || '';
+        setCat(firstCat);
+        setCatQ(firstCat);
+        setAccount('Cash');
+        setDate(isoDate());
+        setNote('');
+        setDropOpen(false);
+      }
     }
-  }, [open, initialKind, state.cats]);
+  }, [open, initialKind, editTx, state.cats]);
 
-  // Sync cat display when kind changes
+  // Sync cat display when kind changes (only for new entries)
   useEffect(() => {
-    const first = Object.keys(state.cats[kind])[0] || '';
-    setCat(first); setCatQ(first);
-  }, [kind, state.cats]);
+    if (!editTx) {
+      const first = Object.keys(state.cats[kind])[0] || '';
+      setCat(first); setCatQ(first);
+    }
+  }, [kind, state.cats, editTx]);
 
   function tap(k: string) {
     if (k === '⌫') { setAmount(a => a.slice(0, -1)); return; }
@@ -84,7 +99,11 @@ export default function AddEntrySheet({
       addCategory(kind, finalCat, 'tag');
     }
 
-    addTx({ k: kind, a, c: finalCat, ac: account, d: date, note });
+    if (editTx) {
+      updateTx(editTx.id, { k: kind, a, c: finalCat, ac: account, d: date, note });
+    } else {
+      addTx({ k: kind, a, c: finalCat, ac: account, d: date, note });
+    }
     onClose();
   }
 
@@ -265,7 +284,7 @@ export default function AddEntrySheet({
       </div>
 
       <PrimaryBtn onClick={handleSave} disabled={!amount || (!cat && !trimmedQ)}>
-        Save entry
+        {editTx ? 'Save changes' : 'Save entry'}
       </PrimaryBtn>
     </Sheet>
   );

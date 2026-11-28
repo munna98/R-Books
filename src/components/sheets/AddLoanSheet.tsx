@@ -5,22 +5,24 @@ import { User, ChevronDown, UserPlus, Banknote, Landmark } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { isoDate, LOAN_LABELS, DEFAULT_ACCOUNTS } from '@/lib/store';
 import { GrabHandle, PrimaryBtn, Seg, Sheet } from '@/components/ui';
-import type { LoanKind } from '@/lib/types';
+import type { Loan, LoanKind } from '@/lib/types';
 
 export default function AddLoanSheet({
   open,
   initialKind = 'gave',
   initialPerson = '',
   initialAmount,
+  editLoan,
   onClose,
 }: {
   open: boolean;
   initialKind?: LoanKind;
   initialPerson?: string;
   initialAmount?: number;
+  editLoan?: Loan | null;
   onClose: () => void;
 }) {
-  const { peopleList, addLoan, ensurePerson } = useKhata();
+  const { peopleList, addLoan, updateLoan, ensurePerson } = useKhata();
 
   const [kind, setKind] = useState<LoanKind>(initialKind);
   const [person, setPerson] = useState(initialPerson);
@@ -35,13 +37,29 @@ export default function AddLoanSheet({
 
   useEffect(() => {
     if (open) {
-      setKind(initialKind);
-      setPerson(initialPerson); setPersonQ(initialPerson);
-      setAmount(initialAmount ? String(initialAmount) : '');
-      setAccount('Cash'); setDate(isoDate()); setNote('');
-      setDropOpen(false); setPersonErr(false);
+      if (editLoan) {
+        setKind(editLoan.k);
+        setPerson(editLoan.p);
+        setPersonQ(editLoan.p);
+        setAmount(String(editLoan.a));
+        setAccount(editLoan.ac);
+        setDate(editLoan.d);
+        setNote(editLoan.note || '');
+        setDropOpen(false);
+        setPersonErr(false);
+      } else {
+        setKind(initialKind);
+        setPerson(initialPerson);
+        setPersonQ(initialPerson);
+        setAmount(initialAmount ? String(initialAmount) : '');
+        setAccount('Cash');
+        setDate(isoDate());
+        setNote('');
+        setDropOpen(false);
+        setPersonErr(false);
+      }
     }
-  }, [open, initialKind, initialPerson, initialAmount]);
+  }, [open, initialKind, initialPerson, initialAmount, editLoan]);
 
   const pCandidates = peopleList.filter(p =>
     p.name.toLowerCase().includes(personQ.toLowerCase())
@@ -56,7 +74,11 @@ export default function AddLoanSheet({
     if (!person) { setPersonErr(true); return; }
     if (!(a > 0)) return;
     ensurePerson(person);
-    addLoan({ k: kind, p: person, a, ac: account, d: date, note });
+    if (editLoan) {
+      updateLoan(editLoan.id, { k: kind, p: person, a, ac: account, d: date, note });
+    } else {
+      addLoan({ k: kind, p: person, a, ac: account, d: date, note });
+    }
     onClose();
   }
 
@@ -66,7 +88,7 @@ export default function AddLoanSheet({
     <Sheet open={open} onClose={onClose}>
       <GrabHandle />
       <h3 style={{ margin: '0 0 12px', fontWeight: 700, fontSize: '1.15rem' }}>
-        {isGave ? 'You Gave' : 'You Got'}
+        {editLoan ? (isGave ? 'Edit: You Gave' : 'Edit: You Got') : (isGave ? 'You Gave' : 'You Got')}
       </h3>
 
       {/* Kind selector (2 options: You Gave / You Got) */}
@@ -227,7 +249,7 @@ export default function AddLoanSheet({
       </div>
 
       <PrimaryBtn onClick={handleSave} disabled={!person || !amount}>
-        Save
+        {editLoan ? 'Save changes' : 'Save'}
       </PrimaryBtn>
     </Sheet>
   );

@@ -44,8 +44,10 @@ interface KhataCtx {
   peopleList: PersonEntry[];
   // mutations
   addTx: (tx: Omit<Transaction, 'id'>) => void;
+  updateTx: (id: number, tx: Partial<Omit<Transaction, 'id'>>) => void;
   delTx: (id: number) => void;
   addLoan: (loan: Omit<Loan, 'id'>) => void;
+  updateLoan: (id: number, loan: Partial<Omit<Loan, 'id'>>) => void;
   delLoan: (id: number) => void;
   addPerson: (p: Person) => void;
   updatePerson: (oldKey: string, p: Person) => void;
@@ -110,12 +112,26 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, tx: [...s.tx, { ...tx, id: Date.now() }] }));
   }, []);
 
+  const updateTx = useCallback((id: number, tx: Partial<Omit<Transaction, 'id'>>) => {
+    setState(s => ({
+      ...s,
+      tx: s.tx.map(t => (t.id === id ? { ...t, ...tx } : t)),
+    }));
+  }, []);
+
   const delTx = useCallback((id: number) => {
     setState(s => ({ ...s, tx: s.tx.filter(t => t.id !== id) }));
   }, []);
 
   const addLoan = useCallback((loan: Omit<Loan, 'id'>) => {
     setState(s => ({ ...s, loans: [...s.loans, { ...loan, id: Date.now() }] }));
+  }, []);
+
+  const updateLoan = useCallback((id: number, loan: Partial<Omit<Loan, 'id'>>) => {
+    setState(s => ({
+      ...s,
+      loans: s.loans.map(l => (l.id === id ? { ...l, ...loan } : l)),
+    }));
   }, []);
 
   const delLoan = useCallback((id: number) => {
@@ -190,8 +206,10 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
       monthTx,
       peopleList,
       addTx,
+      updateTx,
       delTx,
       addLoan,
+      updateLoan,
       delLoan,
       addPerson,
       updatePerson,

@@ -10,6 +10,7 @@ import ManageView from '@/components/views/ManageView';
 import AddEntrySheet from '@/components/sheets/AddEntrySheet';
 import AddLoanSheet from '@/components/sheets/AddLoanSheet';
 import ManageItemSheet from '@/components/sheets/ManageItemSheet';
+import type { Loan, Transaction } from '@/lib/types';
 
 export type View = 'home' | 'reports' | 'loans' | 'manage';
 
@@ -18,11 +19,14 @@ export default function App() {
   const [view, setView] = useState<View>('home');
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [addSheetKind, setAddSheetKind] = useState<'in' | 'out'>('in');
+  const [editTx, setEditTx] = useState<Transaction | null>(null);
+
   const [loanSheetState, setLoanSheetState] = useState<{
     open: boolean;
     kind?: 'gave' | 'took' | 'got' | 'paid';
     person?: string;
     amount?: number;
+    editLoan?: Loan | null;
   }>({ open: false });
   const [manageSheet, setManageSheet] = useState<{
     open: boolean;
@@ -30,9 +34,23 @@ export default function App() {
     id?: string;
   }>({ open: false });
 
-  const openAdd = (k: 'in' | 'out' = 'in') => { setAddSheetKind(k); setAddSheetOpen(true); };
-  const openLoan = (kind: 'gave' | 'took' | 'got' | 'paid', person = '', amount?: number) =>
-    setLoanSheetState({ open: true, kind, person, amount });
+  const openAdd = (k: 'in' | 'out' = 'in') => {
+    setEditTx(null);
+    setAddSheetKind(k);
+    setAddSheetOpen(true);
+  };
+
+  const openEditTx = (t: Transaction) => {
+    setEditTx(t);
+    setAddSheetKind(t.k);
+    setAddSheetOpen(true);
+  };
+
+  const openLoan = (kind: 'gave' | 'took' | 'got' | 'paid' = 'gave', person = '', amount?: number) =>
+    setLoanSheetState({ open: true, kind, person, amount, editLoan: null });
+
+  const openEditLoan = (l: Loan) =>
+    setLoanSheetState({ open: true, kind: l.k, person: l.p, amount: l.a, editLoan: l });
 
   if (!isLoaded) {
     return (
@@ -69,9 +87,9 @@ export default function App() {
           paddingTop: 'env(safe-area-inset-top, 0px)',
         }}
       >
-        {view === 'home' && <HomeView openAdd={openAdd} />}
+        {view === 'home' && <HomeView openAdd={openAdd} openEdit={openEditTx} />}
         {view === 'reports' && <ReportsView />}
-        {view === 'loans' && <LoansView openLoan={openLoan} />}
+        {view === 'loans' && <LoansView openLoan={openLoan} openEditLoan={openEditLoan} />}
         {view === 'manage' && (
           <ManageView
             openSheet={(kind, id) => setManageSheet({ open: true, kind, id })}
@@ -85,14 +103,16 @@ export default function App() {
       <AddEntrySheet
         open={addSheetOpen}
         initialKind={addSheetKind}
-        onClose={() => setAddSheetOpen(false)}
+        editTx={editTx}
+        onClose={() => { setAddSheetOpen(false); setEditTx(null); }}
       />
       <AddLoanSheet
         open={loanSheetState.open}
         initialKind={loanSheetState.kind}
         initialPerson={loanSheetState.person}
         initialAmount={loanSheetState.amount}
-        onClose={() => setLoanSheetState({ open: false })}
+        editLoan={loanSheetState.editLoan}
+        onClose={() => setLoanSheetState({ open: false, editLoan: null })}
       />
       <ManageItemSheet
         open={manageSheet.open}

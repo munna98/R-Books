@@ -1,16 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Handshake, Phone, Check, Plus, Trash2 } from 'lucide-react';
+import { Handshake, Phone, Check, Plus, Trash2, Pencil } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { inr, r2, LOAN_SHORT } from '@/lib/store';
 import { Card, ListRow, QuickRow } from '@/components/ui';
-import type { PersonEntry } from '@/lib/types';
+import type { Loan, PersonEntry } from '@/lib/types';
 
 export default function LoansView({
   openLoan,
+  openEditLoan,
 }: {
   openLoan: (kind: 'gave' | 'took' | 'got' | 'paid', person?: string, amount?: number) => void;
+  openEditLoan: (l: Loan) => void;
 }) {
   const { peopleList, delLoan } = useKhata();
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -124,6 +126,7 @@ export default function LoansView({
                     armId={armId}
                     onDelLoan={handleDelLoan}
                     openLoan={openLoan}
+                    openEditLoan={openEditLoan}
                   />
                 )}
               </div>
@@ -141,12 +144,14 @@ function PersonDetails({
   armId,
   onDelLoan,
   openLoan,
+  openEditLoan,
 }: {
   p: PersonEntry;
   n: number;
   armId: number | null;
   onDelLoan: (id: number) => void;
   openLoan: (kind: 'gave' | 'took' | 'got' | 'paid', person?: string, amount?: number) => void;
+  openEditLoan: (l: Loan) => void;
 }) {
   const actions =
     n > 0
@@ -202,7 +207,7 @@ function PersonDetails({
               {l.d.slice(5)} · {l.ac}{l.note ? ` · ${l.note}` : ''}
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span
               className="num"
               style={{
@@ -212,6 +217,22 @@ function PersonDetails({
             >
               {inr(l.a)}
             </span>
+            <button
+              onClick={() => openEditLoan(l)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                color: 'var(--accent)',
+                padding: '4px 6px',
+                background: 'none',
+                border: 0,
+                cursor: 'pointer',
+              }}
+              title="Edit loan entry"
+              aria-label="Edit loan entry"
+            >
+              <Pencil size={13} />
+            </button>
             <button
               onClick={() => onDelLoan(l.id)}
               style={{
