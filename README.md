@@ -77,8 +77,8 @@ ALTER PUBLICATION supabase_realtime ADD TABLE rbook_entries;
 Add these two environment variables inside **Vercel** (`Settings -> Environment Variables`) or in your local `.env.local`:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://your-project-id.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key
+SUPABASE_URL=https://your-project-id.supabase.co
+SUPABASE_ANON_KEY=your-anon-public-key
 ```
 
 ### Local Development
