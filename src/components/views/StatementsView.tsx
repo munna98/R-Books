@@ -219,9 +219,6 @@ export default function StatementsView({
       >
         <div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0 }}>Statements</h2>
-          <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginTop: 2 }}>
-            Account Ledger & Passbook Statement
-          </div>
         </div>
 
         {/* Share & Download buttons */}
