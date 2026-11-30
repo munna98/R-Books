@@ -72,7 +72,6 @@ export default function AddPartySheet({
         >
           <User size={18} color="var(--mute)" style={{ marginRight: 8 }} />
           <input
-            autoFocus
             value={name}
             onChange={e => {
               setName(e.target.value);

@@ -180,7 +180,6 @@ export default function AddEntrySheet({
           <input
             type="number"
             inputMode="decimal"
-            autoFocus
             value={amount}
             onChange={e => setAmount(e.target.value)}
             placeholder="0"
