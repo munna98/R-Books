@@ -1,220 +1,326 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus, Minus, ReceiptText, Trash2, Pencil } from 'lucide-react';
+import {
+  Banknote,
+  Landmark,
+  Search,
+  Calendar,
+} from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { inr, isoDate, r2, sum } from '@/lib/store';
-import { Card, ListRow, MonthNav, QuickRow } from '@/components/ui';
-import CategoryIcon from '@/components/CategoryIcon';
-import type { Transaction } from '@/lib/types';
+import { inr, isoDate } from '@/lib/store';
+import { Card } from '@/components/ui';
+import type { Entry, EntryType } from '@/lib/types';
 
 export default function HomeView({
   openAdd,
   openEdit,
 }: {
-  openAdd: (k: 'in' | 'out') => void;
-  openEdit: (t: Transaction) => void;
+  openAdd: (type: EntryType, party?: string) => void;
+  openEdit: (entry: Entry) => void;
 }) {
-  const { state, total, accBal, monthTx, accounts, delTx } = useKhata();
-  const today = isoDate();
-  const [month, setMonth] = useState(today.slice(0, 7));
-  const [openId, setOpenId] = useState<number | null>(null);
+  const {
+    entries,
+    totalBalance,
+    totalIn,
+    totalOut,
+    cashBalance,
+    bankBalance,
+    isBackendConnected,
+  } = useKhata();
 
-  function shiftMonth(n: number) {
-    const [y, m] = month.split('-').map(Number);
-    const d = new Date(y, m - 1 + n, 15);
-    setMonth(isoDate(d).slice(0, 7));
-  }
+  const [search, setSearch] = useState('');
 
-  const rows = monthTx(month);
-  const mInc = sum(rows, 'in');
-  const mOut = sum(rows, 'out');
+  // Filter entries
+  const filtered = entries
+    .filter(e => {
+      if (search) {
+        const q = search.toLowerCase();
+        return (
+          e.party.toLowerCase().includes(q) ||
+          (e.note && e.note.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
 
-  // Group by date
-  const byDay: Record<string, typeof rows> = {};
-  for (const t of rows) { (byDay[t.d] = byDay[t.d] || []).push(t); }
-  const days = Object.keys(byDay).sort((a, b) => b.localeCompare(a));
+  // Group filtered entries by date
+  const byDay: Record<string, Entry[]> = {};
+  filtered.forEach(e => {
+    byDay[e.date] = byDay[e.date] || [];
+    byDay[e.date].push(e);
+  });
+  const sortedDays = Object.keys(byDay).sort((a, b) => b.localeCompare(a));
 
   return (
-    <div style={{ padding: '16px 16px 0' }}>
+    <div style={{ padding: '16px 16px 20px' }}>
       {/* Title */}
-      <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: '4px 4px 12px' }}>R Books</h2>
-
-      {/* Hero card */}
       <div
         style={{
-          background: 'linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%)',
-          color: 'var(--on-acc)',
-          borderRadius: 'var(--radius-xl)',
-          padding: '22px 20px 18px',
-          boxShadow: '0 8px 32px rgba(26,58,92,.35)',
-          marginBottom: 12,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          margin: '4px 4px 14px',
         }}
       >
-        <div style={{ opacity: .8, fontSize: '.82rem', marginBottom: 2 }}>Total balance</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0 }}>R Book</h2>
+          {isBackendConnected && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: '.68rem',
+                fontWeight: 600,
+                color: '#16a34a',
+                background: 'rgba(22, 163, 74, 0.1)',
+                padding: '2px 8px',
+                borderRadius: 12,
+              }}
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background: '#16a34a',
+                  display: 'inline-block',
+                }}
+              />
+              Cloud Sync
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Main Balance Hero Card */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%)',
+          color: '#ffffff',
+          borderRadius: 20,
+          padding: '20px 20px 16px',
+          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.25)',
+          marginBottom: 14,
+        }}
+      >
+        <div style={{ opacity: 0.8, fontSize: '.8rem', textTransform: 'uppercase', letterSpacing: '.5px' }}>
+          Total Business Balance
+        </div>
         <div
           className="num"
-          style={{ fontSize: '2.6rem', fontWeight: 800, letterSpacing: '-.5px', marginBottom: 16 }}
+          style={{
+            fontSize: '2.5rem',
+            fontWeight: 800,
+            letterSpacing: '-0.5px',
+            margin: '4px 0 14px',
+          }}
         >
-          {inr(total)}
+          {totalBalance < 0 ? '-' : ''}{inr(totalBalance)}
         </div>
+
+        {/* Breakdown: Cash in hand & Bank */}
         <div style={{ display: 'flex', gap: 10 }}>
-          {accounts.map(a => (
-            <div
-              key={a}
-              style={{
-                flex: 1,
-                background: 'rgba(255,255,255,.18)',
-                borderRadius: 14,
-                padding: '10px 14px',
-              }}
-            >
-              <div style={{ fontSize: '.75rem', opacity: .8, marginBottom: 2 }}>{a}</div>
-              <div className="num" style={{ fontWeight: 700, fontSize: '1.05rem' }}>
-                {inr(r2(accBal(a)))}
+          <div
+            style={{
+              flex: 1,
+              background: 'rgba(255,255,255,0.12)',
+              borderRadius: 12,
+              padding: '8px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <Banknote size={16} opacity={0.8} />
+            <div>
+              <div style={{ fontSize: '.7rem', opacity: 0.75 }}>Cash</div>
+              <div className="num" style={{ fontWeight: 700, fontSize: '.95rem' }}>
+                {cashBalance < 0 ? '-' : ''}{inr(cashBalance)}
               </div>
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Month summary pills */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 4 }}>
-        {[
-          { label: 'Income', val: mInc, color: 'var(--green)' },
-          { label: 'Spent', val: mOut, color: 'var(--red)' },
-        ].map(({ label, val, color }) => (
-          <Card key={label} style={{ flex: 1, padding: '12px 14px', borderRadius: 'var(--radius-md)' }}>
-            <div style={{ fontSize: '.75rem', color: 'var(--mute)', marginBottom: 2 }}>{label}</div>
-            <div className="num" style={{ fontWeight: 700, color, fontSize: '1.05rem' }}>{inr(val)}</div>
-          </Card>
-        ))}
-      </div>
-
-      {/* Quick add */}
-      <QuickRow
-        actions={[
-          {
-            label: 'Add income',
-            color: 'var(--green)',
-            icon: <Plus size={16} strokeWidth={2.4} />,
-            onClick: () => openAdd('in'),
-          },
-          {
-            label: 'Add expense',
-            color: 'var(--red)',
-            icon: <Minus size={16} strokeWidth={2.4} />,
-            onClick: () => openAdd('out'),
-          },
-        ]}
-      />
-
-      <MonthNav month={month} onShift={shiftMonth} />
-
-      {/* Transaction list */}
-      {!days.length ? (
-        <div style={{ textAlign: 'center', color: 'var(--mute)', padding: '48px 16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
-            <ReceiptText size={48} strokeWidth={1.5} color="var(--mute)" />
           </div>
-          <div style={{ fontWeight: 600 }}>Nothing here yet.</div>
-          <div style={{ fontSize: '.85rem', marginTop: 4 }}>Tap + to add your first entry.</div>
-        </div>
-      ) : (
-        days.map(d => (
-          <div key={d}>
-            <div
-              style={{
-                fontSize: '.75rem',
-                color: 'var(--mute)',
-                fontWeight: 600,
-                textTransform: 'uppercase',
-                letterSpacing: '.06em',
-                margin: '16px 4px 6px',
-              }}
-            >
-              {new Date(d + 'T12:00').toLocaleDateString('en-IN', {
-                weekday: 'short',
-                day: 'numeric',
-                month: 'short',
-              })}
+
+          <div
+            style={{
+              flex: 1,
+              background: 'rgba(255,255,255,0.12)',
+              borderRadius: 12,
+              padding: '8px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <Landmark size={16} opacity={0.8} />
+            <div>
+              <div style={{ fontSize: '.7rem', opacity: 0.75 }}>Bank</div>
+              <div className="num" style={{ fontWeight: 700, fontSize: '.95rem' }}>
+                {bankBalance < 0 ? '-' : ''}{inr(bankBalance)}
+              </div>
             </div>
-            <Card>
-              {byDay[d].map((t, i) => (
-                <ListRow
-                  key={t.id}
-                  icon={<CategoryIcon name={t.c} icon={state.cats[t.k]?.[t.c]} size={20} />}
-                  title={t.note || t.c}
-                  sub={`${t.c} · ${t.ac}`}
-                  style={{ borderBottom: i < byDay[d].length - 1 ? '1px solid var(--line)' : 'none' }}
-                  onClick={() => setOpenId(openId === t.id ? null : t.id)}
-                  right={
-                    openId === t.id ? (
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                        <button
-                          onClick={e => {
-                            e.stopPropagation();
-                            openEdit(t);
-                            setOpenId(null);
-                          }}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            padding: '6px 12px',
-                            border: '1.5px solid var(--accent)',
-                            background: 'var(--bg)',
-                            borderRadius: 10,
-                            color: 'var(--accent)',
-                            fontSize: '.8rem',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Pencil size={13} />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          onClick={e => {
-                            e.stopPropagation();
-                            delTx(t.id);
-                            setOpenId(null);
-                          }}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            padding: '6px 12px',
-                            border: '1.5px solid var(--red)',
-                            borderRadius: 10,
-                            color: 'var(--red)',
-                            fontSize: '.8rem',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Trash2 size={13} />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <span
-                        className="num"
+          </div>
+        </div>
+
+        {/* In vs Out mini bar */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            borderTop: '1px solid rgba(255,255,255,0.15)',
+            marginTop: 14,
+            paddingTop: 10,
+            fontSize: '.8rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ color: '#4ade80', fontWeight: 700 }}>● Total IN:</span>
+            <span className="num" style={{ fontWeight: 600 }}>{inr(totalIn)}</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ color: '#f87171', fontWeight: 700 }}>● Total OUT:</span>
+            <span className="num" style={{ fontWeight: 600 }}>{inr(totalOut)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Search Input */}
+      {entries.length > 5 && (
+        <div style={{ position: 'relative', marginBottom: 12 }}>
+          <Search size={15} style={{ position: 'absolute', left: 12, top: 11, color: 'var(--mute)' }} />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search party, reason, or note..."
+            style={{
+              width: '100%',
+              padding: '8px 12px 8px 34px',
+              borderRadius: 12,
+              background: 'var(--card)',
+              border: '1px solid var(--line)',
+              fontSize: '.85rem',
+              color: 'var(--ink)',
+            }}
+          />
+        </div>
+      )}
+
+      {/* The Passbook Chronological Feed */}
+      {filtered.length === 0 ? (
+        <Card style={{ padding: '36px 16px', textAlign: 'center', color: 'var(--mute)' }}>
+          <Calendar size={40} strokeWidth={1.5} style={{ margin: '0 auto 8px', opacity: 0.6 }} />
+          <div style={{ fontWeight: 600, fontSize: '.95rem' }}>No transactions recorded yet</div>
+          <div style={{ fontSize: '.82rem', marginTop: 4 }}>
+            Tap <b>+</b> in the bottom bar to record your first entry.
+          </div>
+        </Card>
+      ) : (
+        <div>
+          {sortedDays.map(day => {
+            const dayEntries = byDay[day];
+            const dObj = new Date(day + 'T00:00:00');
+            const dayLabel =
+              day === isoDate()
+                ? 'Today'
+                : dObj.toLocaleDateString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    weekday: 'short',
+                  });
+
+            return (
+              <div key={day} style={{ marginBottom: 14 }}>
+                <div
+                  style={{
+                    fontSize: '.75rem',
+                    fontWeight: 700,
+                    color: 'var(--mute)',
+                    textTransform: 'uppercase',
+                    letterSpacing: '.5px',
+                    margin: '0 4px 6px',
+                  }}
+                >
+                  {dayLabel}
+                </div>
+
+                <Card>
+                  {dayEntries.map((e, idx) => {
+                    const isIn = e.type === 'in';
+                    const isLast = idx === dayEntries.length - 1;
+
+                    return (
+                      <div
+                        key={e.id}
+                        onClick={() => openEdit(e)}
                         style={{
-                          fontWeight: 700,
-                          color: t.k === 'in' ? 'var(--green)' : 'var(--red)',
-                          flexShrink: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '12px 16px',
+                          borderBottom: isLast ? 'none' : '1px solid var(--line)',
+                          cursor: 'pointer',
+                          transition: 'background .15s',
                         }}
                       >
-                        {t.k === 'in' ? '+' : '−'}{inr(t.a)}
-                      </span>
-                    )
-                  }
-                />
-              ))}
-            </Card>
-          </div>
-        ))
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontWeight: 600, fontSize: '.92rem' }}>{e.party}</span>
+                            <span
+                              style={{
+                                fontSize: '.68rem',
+                                padding: '1px 6px',
+                                borderRadius: 8,
+                                background: 'var(--bg)',
+                                color: 'var(--mute)',
+                                border: '1px solid var(--line)',
+                              }}
+                            >
+                              {e.account}
+                            </span>
+                          </div>
+                          {e.note && (
+                            <div
+                              style={{
+                                fontSize: '.78rem',
+                                color: 'var(--mute)',
+                                marginTop: 2,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {e.note}
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ textAlign: 'right', marginLeft: 12 }}>
+                          <div
+                            className="num"
+                            style={{
+                              fontWeight: 700,
+                              fontSize: '1rem',
+                              color: isIn ? 'var(--green)' : 'var(--red)',
+                            }}
+                          >
+                            {isIn ? '+' : '-'}{inr(e.amount)}
+                          </div>
+                          {e.runningBalance !== undefined && (
+                            <div style={{ fontSize: '.7rem', color: 'var(--mute)', marginTop: 1 }}>
+                              Bal: {e.runningBalance < 0 ? '-' : ''}{inr(e.runningBalance)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </Card>
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );

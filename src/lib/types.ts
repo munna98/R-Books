@@ -1,53 +1,35 @@
-export type TxKind = 'in' | 'out';
-export type LoanKind = 'gave' | 'took' | 'got' | 'paid';
+export type EntryType = 'in' | 'out'; // 'in' = Cash In (+), 'out' = Cash Out (-)
 
-export interface Transaction {
+export interface Entry {
   id: number;
-  k: TxKind;
-  a: number;
-  c: string;
-  ac: string;
-  d: string; // ISO date YYYY-MM-DD
-  note: string;
+  type: EntryType;
+  amount: number;
+  party: string;       // Name / Reason (e.g. "Owner / Myself", "Sharmaji", "Tea", "Sales")
+  account: string;     // 'Cash' | 'Bank'
+  date: string;        // ISO date YYYY-MM-DD
+  note?: string;
+  runningBalance?: number;
 }
 
-export interface Loan {
-  id: number;
-  k: LoanKind;
-  p: string;   // person name
-  a: number;
-  ac: string;
-  d: string;
-  note: string;
-}
-
-export interface Person {
-  k: string;   // lowercase key
+export interface PartySummary {
   name: string;
-  phone: string;
-}
-
-export interface CategoryMap {
-  [name: string]: string; // name -> emoji
-}
-
-export interface Categories {
-  in: CategoryMap;
-  out: CategoryMap;
+  key: string;
+  phone?: string;
+  totalIn: number;     // Cash received by business from this party / reason
+  totalOut: number;    // Cash paid by business to this party / reason
+  net: number;         // totalOut - totalIn: > 0 means they owe business; < 0 means business owes them
+  count: number;
+  lastDate: string;
+  items: Entry[];
 }
 
 export interface AppState {
-  accts: { n: string }[];
-  tx: Transaction[];
-  loans: Loan[];
-  people: Person[];
-  cats: Categories;
-}
-
-export interface PersonEntry {
-  key: string;
-  name: string;
-  phone: string;
-  net: number;
-  items: Loan[];
+  entries: Entry[];
+  parties: { name: string; phone?: string }[];
+  // Legacy fields kept for seamless migration
+  tx?: any[];
+  loans?: any[];
+  people?: any[];
+  cats?: any;
+  accts?: any[];
 }

@@ -1,291 +1,346 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Delete, Plus, Banknote, Landmark } from 'lucide-react';
+import { Banknote, Landmark, User } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { isoDate, DEFAULT_ACCOUNTS } from '@/lib/store';
-import { ChipRow, GrabHandle, PrimaryBtn, Seg, Sheet } from '@/components/ui';
-import CategoryIcon from '@/components/CategoryIcon';
-import type { Transaction, TxKind } from '@/lib/types';
-
-const NUMPAD = ['1','2','3','4','5','6','7','8','9','.','0','⌫'];
+import { isoDate } from '@/lib/store';
+import { GrabHandle, PrimaryBtn, DangerBtn, Sheet } from '@/components/ui';
+import type { Entry, EntryType } from '@/lib/types';
 
 export default function AddEntrySheet({
   open,
-  initialKind,
-  editTx,
+  initialType = 'in',
+  initialParty = '',
+  editEntry,
   onClose,
 }: {
   open: boolean;
-  initialKind: TxKind;
-  editTx?: Transaction | null;
+  initialType?: EntryType;
+  initialParty?: string;
+  editEntry?: Entry | null;
   onClose: () => void;
 }) {
-  const { state, addTx, updateTx, addCategory } = useKhata();
+  const { addEntry, updateEntry, deleteEntry, allPartyNames } = useKhata();
 
-  const [kind, setKind] = useState<TxKind>(initialKind);
+  const [type, setType] = useState<EntryType>(initialType);
   const [amount, setAmount] = useState('');
-  const [cat, setCat] = useState('');
-  const [account, setAccount] = useState('Cash');
+  const [party, setParty] = useState(initialParty);
+  const [account, setAccount] = useState<'Cash' | 'Bank'>('Cash');
   const [date, setDate] = useState(isoDate());
   const [note, setNote] = useState('');
-  const [catQ, setCatQ] = useState('');
-  const [dropOpen, setDropOpen] = useState(false);
-  const catRef = useRef<HTMLInputElement>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const partyRef = useRef<HTMLInputElement>(null);
 
-  // Reset or fill when opened
   useEffect(() => {
     if (open) {
-      if (editTx) {
-        setKind(editTx.k);
-        setAmount(String(editTx.a));
-        setCat(editTx.c);
-        setCatQ(editTx.c);
-        setAccount(editTx.ac);
-        setDate(editTx.d);
-        setNote(editTx.note || '');
-        setDropOpen(false);
+      setConfirmDel(false);
+      if (editEntry) {
+        setType(editEntry.type);
+        setAmount(String(editEntry.amount));
+        setParty(editEntry.party);
+        setAccount(editEntry.account === 'Bank' ? 'Bank' : 'Cash');
+        setDate(editEntry.date);
+        setNote(editEntry.note || '');
       } else {
-        setKind(initialKind);
+        setType(initialType);
         setAmount('');
-        const firstCat = Object.keys(state.cats[initialKind])[0] || '';
-        setCat(firstCat);
-        setCatQ(firstCat);
+        setParty(initialParty);
         setAccount('Cash');
         setDate(isoDate());
         setNote('');
-        setDropOpen(false);
       }
     }
-  }, [open, initialKind, editTx, state.cats]);
+  }, [open, initialType, initialParty, editEntry]);
 
-  // Sync cat display when kind changes (only for new entries)
-  useEffect(() => {
-    if (!editTx) {
-      const first = Object.keys(state.cats[kind])[0] || '';
-      setCat(first); setCatQ(first);
-    }
-  }, [kind, state.cats, editTx]);
-
-  function tap(k: string) {
-    if (k === '⌫') { setAmount(a => a.slice(0, -1)); return; }
-    if (k === '.') {
-      if (!amount.includes('.')) setAmount(a => (a || '0') + '.');
-      return;
-    }
-    if (/\.\d\d$/.test(amount) || amount.length >= 9) return;
-    setAmount(a => a + k);
-    if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(8);
-  }
-
-  const trimmedQ = catQ.trim();
-  const catCandidates = Object.keys(state.cats[kind]).filter(c =>
-    c.toLowerCase().includes(trimmedQ.toLowerCase())
-  );
-  const isExistingExact = Object.keys(state.cats[kind]).some(
-    c => c.toLowerCase() === trimmedQ.toLowerCase()
-  );
-
-  function pickCat(c: string) {
-    setCat(c); setCatQ(c); setDropOpen(false);
-  }
+  const numAmount = parseFloat(amount);
+  const isValid = numAmount > 0 && party.trim().length > 0;
 
   function handleSave() {
-    const a = parseFloat(amount);
-    const finalCat = cat || trimmedQ;
-    if (!a || !finalCat) return;
+    if (!isValid) return;
+    const cleanParty = party.trim();
 
-    if (!state.cats[kind][finalCat]) {
-      addCategory(kind, finalCat, 'tag');
-    }
-
-    if (editTx) {
-      updateTx(editTx.id, { k: kind, a, c: finalCat, ac: account, d: date, note });
+    if (editEntry) {
+      updateEntry(editEntry.id, {
+        type,
+        amount: numAmount,
+        party: cleanParty,
+        account,
+        date,
+        note: note.trim(),
+      });
     } else {
-      addTx({ k: kind, a, c: finalCat, ac: account, d: date, note });
+      addEntry({
+        type,
+        amount: numAmount,
+        party: cleanParty,
+        account,
+        date,
+        note: note.trim(),
+      });
     }
     onClose();
   }
 
-  const dispAmt = '₹' + (amount || '0');
+  function handleDelete() {
+    if (!confirmDel) {
+      setConfirmDel(true);
+      return;
+    }
+    if (editEntry) {
+      deleteEntry(editEntry.id);
+    }
+    onClose();
+  }
 
   return (
     <Sheet open={open} onClose={onClose}>
       <GrabHandle />
 
-      {/* Income / Expense toggle */}
-      <Seg
-        value={kind}
-        onChange={k => setKind(k)}
-        options={[
-          { v: 'in' as TxKind, label: 'Income', color: 'var(--green)' },
-          { v: 'out' as TxKind, label: 'Expense', color: 'var(--red)' },
-        ]}
-      />
-
-      {/* Amount display */}
+      {/* Two Big Action Tabs: Cash IN vs Cash OUT */}
       <div
-        className="num"
         style={{
-          fontSize: '3rem',
-          fontWeight: 800,
-          textAlign: 'center',
-          margin: '10px 0 14px',
-          letterSpacing: '-1px',
-          color: kind === 'in' ? 'var(--green)' : 'var(--red)',
+          display: 'flex',
+          background: 'var(--bg)',
+          borderRadius: 16,
+          padding: 4,
+          marginBottom: 16,
         }}
       >
-        {dispAmt}
-      </div>
-
-      {/* Category field */}
-      <div style={{ position: 'relative' }}>
-        <div
+        <button
+          type="button"
+          onClick={() => setType('in')}
           style={{
-            display: 'flex', alignItems: 'center', gap: 10,
-            background: 'var(--bg)', border: '1.5px solid var(--line)',
-            borderRadius: 'var(--radius-sm)', padding: '0 8px 0 14px', marginBottom: 8,
+            flex: 1,
+            padding: '12px 0',
+            borderRadius: 12,
+            fontWeight: 700,
+            fontSize: '.95rem',
+            background: type === 'in' ? 'var(--green)' : 'transparent',
+            color: type === 'in' ? '#fff' : 'var(--mute)',
+            boxShadow: type === 'in' ? '0 2px 8px rgba(34,197,94,.3)' : 'none',
+            border: 0,
+            cursor: 'pointer',
+            transition: 'all .15s',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
           }}
         >
-          <CategoryIcon name={cat || trimmedQ} icon={state.cats[kind][cat]} size={20} />
-          <input
-            ref={catRef}
-            value={catQ}
-            onChange={e => { setCatQ(e.target.value); setDropOpen(true); }}
-            onFocus={() => { setDropOpen(true); }}
-            onBlur={() => { setTimeout(() => setDropOpen(false), 200); if (cat) setCatQ(cat); }}
-            placeholder="Category (type or select)"
+          <span>🟢 Cash IN (+)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setType('out')}
+          style={{
+            flex: 1,
+            padding: '12px 0',
+            borderRadius: 12,
+            fontWeight: 700,
+            fontSize: '.95rem',
+            background: type === 'out' ? 'var(--red)' : 'transparent',
+            color: type === 'out' ? '#fff' : 'var(--mute)',
+            boxShadow: type === 'out' ? '0 2px 8px rgba(239,68,68,.3)' : 'none',
+            border: 0,
+            cursor: 'pointer',
+            transition: 'all .15s',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+          }}
+        >
+          <span>🔴 Cash OUT (-)</span>
+        </button>
+      </div>
+
+      {/* Amount Input */}
+      <div style={{ textAlign: 'center', margin: '4px 0 16px' }}>
+        <div style={{ fontSize: '.8rem', color: 'var(--mute)', marginBottom: 4 }}>
+          {type === 'in' ? 'Amount Received' : 'Amount Spent / Given'}
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+          }}
+        >
+          <span
             style={{
-              flex: 1, border: 0, background: 'none', padding: '12px 0',
-              outline: 0, fontSize: '1rem', color: 'var(--ink)',
+              fontSize: '2rem',
+              fontWeight: 700,
+              color: type === 'in' ? 'var(--green)' : 'var(--red)',
+            }}
+          >
+            ₹
+          </span>
+          <input
+            type="number"
+            inputMode="decimal"
+            autoFocus
+            value={amount}
+            onChange={e => setAmount(e.target.value)}
+            placeholder="0"
+            className="num"
+            style={{
+              width: '200px',
+              fontSize: '2.4rem',
+              fontWeight: 800,
+              border: 0,
+              outline: 0,
+              background: 'none',
+              textAlign: 'center',
+              color: type === 'in' ? 'var(--green)' : 'var(--red)',
             }}
           />
+        </div>
+      </div>
+
+      {/* Party Input */}
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
+          Party
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            background: 'var(--bg)',
+            border: '1.5px solid var(--line)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '0 12px',
+          }}
+        >
+          <User size={18} color="var(--mute)" style={{ marginRight: 8 }} />
+          <input
+            ref={partyRef}
+            list="parties-datalist"
+            value={party}
+            onChange={e => setParty(e.target.value)}
+            placeholder="Party name"
+            style={{
+              flex: 1,
+              padding: '12px 0',
+              border: 0,
+              background: 'none',
+              outline: 0,
+              fontSize: '.95rem',
+              color: 'var(--ink)',
+            }}
+          />
+          <datalist id="parties-datalist">
+            {allPartyNames.map(name => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        </div>
+      </div>
+
+      {/* Payment Account: Cash vs Bank */}
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
+          Payment Account
+        </div>
+        <div style={{ display: 'flex', gap: 10 }}>
           <button
             type="button"
-            onClick={() => { catRef.current?.focus(); setDropOpen(d => !d); }}
-            style={{ padding: '10px 6px', color: 'var(--mute)', display: 'flex', alignItems: 'center' }}
-            aria-label="Show categories"
-          >
-            <ChevronDown size={18} />
-          </button>
-        </div>
-
-        {/* Dropdown */}
-        {dropOpen && (
-          <div
+            onClick={() => setAccount('Cash')}
             style={{
-              position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 60,
-              background: 'var(--card)', border: '1px solid var(--line)',
-              borderRadius: 'var(--radius-sm)', boxShadow: 'var(--shadow-md)',
-              maxHeight: 200, overflowY: 'auto',
+              flex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              padding: '11px',
+              borderRadius: 12,
+              background: account === 'Cash' ? 'var(--card)' : 'var(--bg)',
+              border: `1.5px solid ${account === 'Cash' ? 'var(--accent)' : 'transparent'}`,
+              color: account === 'Cash' ? 'var(--accent)' : 'var(--ink)',
+              fontWeight: 600,
+              fontSize: '.9rem',
+              cursor: 'pointer',
+              boxShadow: account === 'Cash' ? 'var(--shadow-sm)' : 'none',
             }}
           >
-            {catCandidates.map(c => (
-              <button
-                key={c}
-                type="button"
-                onMouseDown={() => pickCat(c)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 10,
-                  width: '100%', textAlign: 'left',
-                  padding: '11px 14px', borderBottom: '1px solid var(--line)',
-                  color: c === cat ? 'var(--accent)' : 'var(--ink)',
-                  fontWeight: c === cat ? 700 : 400,
-                }}
-              >
-                <CategoryIcon name={c} icon={state.cats[kind][c]} size={18} />
-                <span>{c}</span>
-              </button>
-            ))}
-
-            {trimmedQ && !isExistingExact && (
-              <button
-                type="button"
-                onMouseDown={() => {
-                  addCategory(kind, trimmedQ, 'tag');
-                  pickCat(trimmedQ);
-                }}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 10,
-                  width: '100%', textAlign: 'left',
-                  padding: '11px 14px',
-                  color: 'var(--accent)',
-                  fontWeight: 600,
-                }}
-              >
-                <Plus size={16} />
-                <span>Add &quot;{trimmedQ}&quot; as new category</span>
-              </button>
-            )}
-
-            {catCandidates.length === 0 && !trimmedQ && (
-              <div style={{ padding: '12px 14px', color: 'var(--mute)', fontSize: '.88rem' }}>
-                Type a category name to add one
-              </div>
-            )}
-          </div>
-        )}
+            <Banknote size={18} />
+            <span>Cash</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAccount('Bank')}
+            style={{
+              flex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              padding: '11px',
+              borderRadius: 12,
+              background: account === 'Bank' ? 'var(--card)' : 'var(--bg)',
+              border: `1.5px solid ${account === 'Bank' ? 'var(--accent)' : 'transparent'}`,
+              color: account === 'Bank' ? 'var(--accent)' : 'var(--ink)',
+              fontWeight: 600,
+              fontSize: '.9rem',
+              cursor: 'pointer',
+              boxShadow: account === 'Bank' ? 'var(--shadow-sm)' : 'none',
+            }}
+          >
+            <Landmark size={18} />
+            <span>Bank</span>
+          </button>
+        </div>
       </div>
 
-      {/* Account selector (Full width) */}
-      <div style={{ margin: '4px 0 10px' }}>
-        <Seg
-          value={account as 'Cash' | 'Bank'}
-          onChange={setAccount as (v: 'Cash' | 'Bank') => void}
-          options={[
-            { v: 'Cash', label: 'Cash', icon: <Banknote size={16} /> },
-            { v: 'Bank', label: 'Bank', icon: <Landmark size={16} /> },
-          ]}
-        />
-      </div>
-
-      {/* Date + Note */}
-      <div style={{ display: 'flex', gap: 8, margin: '4px 0 10px' }}>
+      {/* Date & Optional Note */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
         <input
           type="date"
           value={date}
           onChange={e => setDate(e.target.value)}
           style={{
-            flex: 1, background: 'var(--bg)', border: '1.5px solid var(--line)',
-            borderRadius: 'var(--radius-sm)', padding: '10px 12px',
-            color: 'var(--ink)', outline: 'none', minWidth: 0,
+            width: '135px',
+            background: 'var(--bg)',
+            border: '1.5px solid var(--line)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '10px 12px',
+            color: 'var(--ink)',
+            outline: 0,
+            fontSize: '.85rem',
           }}
         />
         <input
           value={note}
           onChange={e => setNote(e.target.value)}
-          placeholder="Note"
+          placeholder="Note or bill no. (optional)"
           style={{
-            flex: 1, background: 'var(--bg)', border: '1.5px solid var(--line)',
-            borderRadius: 'var(--radius-sm)', padding: '10px 12px',
-            color: 'var(--ink)', outline: 'none', minWidth: 0,
+            flex: 1,
+            background: 'var(--bg)',
+            border: '1.5px solid var(--line)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '10px 12px',
+            color: 'var(--ink)',
+            outline: 0,
+            fontSize: '.85rem',
           }}
         />
       </div>
 
-      {/* Numpad */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 6, marginBottom: 10 }}>
-        {NUMPAD.map(k => (
-          <button
-            key={k}
-            onClick={() => tap(k)}
-            style={{
-              padding: '14px', fontSize: '1.35rem',
-              background: 'var(--bg)', borderRadius: 'var(--radius-sm)',
-              fontWeight: 500,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            {k === '⌫' ? <Delete size={22} strokeWidth={2.2} /> : k}
-          </button>
-        ))}
-      </div>
-
-      <PrimaryBtn onClick={handleSave} disabled={!amount || (!cat && !trimmedQ)}>
-        {editTx ? 'Save changes' : 'Save entry'}
+      {/* Save Button */}
+      <PrimaryBtn onClick={handleSave} disabled={!isValid}>
+        {editEntry ? 'Save Changes' : type === 'in' ? 'Record Cash IN' : 'Record Cash OUT'}
       </PrimaryBtn>
+
+      {/* Delete in edit mode */}
+      {editEntry && (
+        <div style={{ marginTop: 8 }}>
+          <DangerBtn onClick={handleDelete}>
+            {confirmDel ? 'Confirm Delete? Click to proceed' : 'Delete Entry'}
+          </DangerBtn>
+        </div>
+      )}
     </Sheet>
   );
 }

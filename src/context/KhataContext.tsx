@@ -8,54 +8,46 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import { AppState, Entry, PartySummary } from '@/lib/types';
 import {
-  AppState,
-  Categories,
-  Loan,
-  LoanKind,
-  Person,
-  PersonEntry,
-  Transaction,
-  TxKind,
-} from '@/lib/types';
-import {
-  bal,
-  buildPeopleList,
+  buildPartiesSummary,
+  computeRunningBalances,
   DEFAULT_ACCOUNTS,
-  isoDate,
   loadState,
-  loanContrib,
   makeDefault,
   r2,
   saveState,
-  sum,
 } from '@/lib/store';
-
-// ─── Context shape ───────────────────────────────────────────────────────────
+import {
+  deleteEntryFromDb,
+  deletePartyFromDb,
+  fetchEntriesFromDb,
+  fetchPartiesFromDb,
+  insertEntryIntoDb,
+  isSupabaseConfigured,
+  RBOOK_TABLES,
+  supabase,
+  updateEntryInDb,
+  upsertPartyInDb,
+} from '@/lib/supabase';
 
 interface KhataCtx {
-  state: AppState;
-  accounts: string[];
   isLoaded: boolean;
-  // derived
-  total: number;
-  accBal: (a: string) => number;
-  monthTx: (month: string) => Transaction[];
-  peopleList: PersonEntry[];
-  // mutations
-  addTx: (tx: Omit<Transaction, 'id'>) => void;
-  updateTx: (id: number, tx: Partial<Omit<Transaction, 'id'>>) => void;
-  delTx: (id: number) => void;
-  addLoan: (loan: Omit<Loan, 'id'>) => void;
-  updateLoan: (id: number, loan: Partial<Omit<Loan, 'id'>>) => void;
-  delLoan: (id: number) => void;
-  addPerson: (p: Person) => void;
-  updatePerson: (oldKey: string, p: Person) => void;
-  deletePerson: (key: string) => void;
-  addCategory: (kind: TxKind, name: string, emoji: string) => void;
-  updateCategory: (kind: TxKind, oldName: string, newName: string, emoji: string) => void;
-  deleteCategory: (kind: TxKind, name: string) => void;
-  ensurePerson: (name: string) => void;
+  isBackendConnected: boolean;
+  entries: Entry[];
+  parties: PartySummary[];
+  accounts: string[];
+  totalBalance: number;
+  totalIn: number;
+  totalOut: number;
+  cashBalance: number;
+  bankBalance: number;
+  addEntry: (entry: Omit<Entry, 'id' | 'runningBalance'>) => Promise<void>;
+  updateEntry: (id: number, entry: Partial<Omit<Entry, 'id' | 'runningBalance'>>) => Promise<void>;
+  deleteEntry: (id: number) => Promise<void>;
+  addParty: (name: string, phone?: string) => Promise<void>;
+  deleteParty: (name: string) => Promise<void>;
+  allPartyNames: string[];
 }
 
 const Ctx = createContext<KhataCtx | null>(null);
@@ -63,14 +55,196 @@ const Ctx = createContext<KhataCtx | null>(null);
 export function KhataProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(makeDefault);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [isBackendConnected, setIsBackendConnected] = useState(false);
 
-  // load from localStorage on client mount
+  // Initial load: Supabase DB if configured, otherwise localStorage
   useEffect(() => {
-    setState(loadState());
-    setIsLoaded(true);
+    let isCancelled = false;
+
+    async function initializeData() {
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const [dbEntries, dbParties] = await Promise.all([
+            fetchEntriesFromDb(),
+            fetchPartiesFromDb(),
+          ]);
+
+          if (isCancelled) return;
+
+          // Check if DB is empty but we have local records to migrate
+          const local = loadState();
+          if (
+            dbEntries.length === 0 &&
+            dbParties.length === 0 &&
+            (local.entries.length > 0 || local.parties.length > 1)
+          ) {
+            console.log('Migrating local entries to Supabase backend...');
+            // Migrate parties
+            for (const p of local.parties) {
+              if (p.name) {
+                await upsertPartyInDb(p.name, p.phone || '');
+              }
+            }
+            // Migrate entries
+            for (const e of local.entries) {
+              await insertEntryIntoDb({
+                type: e.type,
+                amount: e.amount,
+                party: e.party,
+                account: e.account,
+                date: e.date,
+                note: e.note || '',
+              });
+            }
+
+            // Refetch after migration
+            const [syncedEntries, syncedParties] = await Promise.all([
+              fetchEntriesFromDb(),
+              fetchPartiesFromDb(),
+            ]);
+
+            if (!isCancelled) {
+              setState({
+                entries: syncedEntries,
+                parties: syncedParties,
+              });
+              saveState({ entries: syncedEntries, parties: syncedParties });
+              setIsBackendConnected(true);
+              setIsLoaded(true);
+            }
+            return;
+          }
+
+          const defaultParties = dbParties.length > 0
+            ? dbParties
+            : [{ name: 'Owner / Myself' }];
+
+          setState({
+            entries: dbEntries,
+            parties: defaultParties,
+          });
+          // Keep localStorage updated as cache
+          saveState({ entries: dbEntries, parties: defaultParties });
+          setIsBackendConnected(true);
+          setIsLoaded(true);
+        } catch (err) {
+          console.error('Failed to load from Supabase DB, falling back to local storage:', err);
+          if (!isCancelled) {
+            setState(loadState());
+            setIsLoaded(true);
+          }
+        }
+      } else {
+        // Fallback to local storage
+        if (!isCancelled) {
+          setState(loadState());
+          setIsLoaded(true);
+        }
+      }
+    }
+
+    initializeData();
+
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
-  // persist on every change once loaded
+  // Supabase Realtime subscriptions
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const channel = supabase
+      .channel('rbook_realtime_changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: RBOOK_TABLES.ENTRIES },
+        payload => {
+          if (payload.eventType === 'INSERT') {
+            const row = payload.new as any;
+            const newEntry: Entry = {
+              id: Number(row.id),
+              type: row.type,
+              amount: Number(row.amount),
+              party: row.party,
+              account: row.account || 'Cash',
+              date: row.date,
+              note: row.note || '',
+            };
+            setState(s => {
+              // Avoid duplicates if already added optimistically
+              if (s.entries.some(e => e.id === newEntry.id)) return s;
+              const nextEntries = [...s.entries, newEntry].sort(
+                (a, b) => a.date.localeCompare(b.date) || a.id - b.id
+              );
+              return { ...s, entries: nextEntries };
+            });
+          } else if (payload.eventType === 'UPDATE') {
+            const row = payload.new as any;
+            setState(s => ({
+              ...s,
+              entries: s.entries.map(e =>
+                e.id === Number(row.id)
+                  ? {
+                      ...e,
+                      type: row.type,
+                      amount: Number(row.amount),
+                      party: row.party,
+                      account: row.account || 'Cash',
+                      date: row.date,
+                      note: row.note || '',
+                    }
+                  : e
+              ),
+            }));
+          } else if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old as any;
+            if (oldRow?.id) {
+              setState(s => ({
+                ...s,
+                entries: s.entries.filter(e => e.id !== Number(oldRow.id)),
+              }));
+            }
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: RBOOK_TABLES.PARTIES },
+        payload => {
+          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+            const row = payload.new as any;
+            if (row?.name) {
+              setState(s => {
+                const k = row.name.trim().toLowerCase();
+                const filtered = s.parties.filter(p => p.name.trim().toLowerCase() !== k);
+                return {
+                  ...s,
+                  parties: [...filtered, { name: row.name.trim(), phone: row.phone || '' }],
+                };
+              });
+            }
+          } else if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old as any;
+            if (oldRow?.name) {
+              setState(s => ({
+                ...s,
+                parties: s.parties.filter(p => p.name !== oldRow.name),
+              }));
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      if (supabase) {
+        supabase.removeChannel(channel);
+      }
+    };
+  }, []);
+
+  // Persist local backup whenever state changes once loaded
   useEffect(() => {
     if (isLoaded) {
       saveState(state);
@@ -79,154 +253,228 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
 
   const accounts = useMemo(() => DEFAULT_ACCOUNTS, []);
 
-  /* ── derived ── */
-  const loanSum = useCallback(
-    (filter: (l: Loan) => boolean) =>
-      state.loans.filter(filter).reduce((n, l) => n + loanContrib(l), 0),
-    [state.loans]
+  // Entries with running balance attached
+  const entries = useMemo(
+    () => computeRunningBalances(state.entries),
+    [state.entries]
   );
 
-  const total = useMemo(
-    () => bal(state.tx) - loanSum(() => true),
-    [state.tx, loanSum]
+  // Summary by party / account
+  const parties = useMemo(
+    () => buildPartiesSummary(state.entries, state.parties),
+    [state.entries, state.parties]
   );
 
-  const accBal = useCallback(
-    (a: string) =>
-      bal(state.tx.filter(t => t.ac === a)) - loanSum(l => l.ac === a),
-    [state.tx, loanSum]
-  );
-
-  const monthTx = useCallback(
-    (month: string) =>
-      state.tx
-        .filter(t => t.d.startsWith(month))
-        .sort((a, b) => b.d.localeCompare(a.d) || b.id - a.id),
-    [state.tx]
-  );
-
-  const peopleList = useMemo(() => buildPeopleList(state), [state]);
-
-  /* ── mutations ── */
-  const addTx = useCallback((tx: Omit<Transaction, 'id'>) => {
-    setState(s => ({ ...s, tx: [...s.tx, { ...tx, id: Date.now() }] }));
-  }, []);
-
-  const updateTx = useCallback((id: number, tx: Partial<Omit<Transaction, 'id'>>) => {
-    setState(s => ({
-      ...s,
-      tx: s.tx.map(t => (t.id === id ? { ...t, ...tx } : t)),
-    }));
-  }, []);
-
-  const delTx = useCallback((id: number) => {
-    setState(s => ({ ...s, tx: s.tx.filter(t => t.id !== id) }));
-  }, []);
-
-  const addLoan = useCallback((loan: Omit<Loan, 'id'>) => {
-    setState(s => ({ ...s, loans: [...s.loans, { ...loan, id: Date.now() }] }));
-  }, []);
-
-  const updateLoan = useCallback((id: number, loan: Partial<Omit<Loan, 'id'>>) => {
-    setState(s => ({
-      ...s,
-      loans: s.loans.map(l => (l.id === id ? { ...l, ...loan } : l)),
-    }));
-  }, []);
-
-  const delLoan = useCallback((id: number) => {
-    setState(s => ({ ...s, loans: s.loans.filter(l => l.id !== id) }));
-  }, []);
-
-  const ensurePerson = useCallback((name: string) => {
-    setState(s => {
-      const k = name.toLowerCase();
-      if (s.people.some(p => p.k === k)) return s;
-      return { ...s, people: [...s.people, { k, name, phone: '' }] };
+  const allPartyNames = useMemo(() => {
+    const set = new Set<string>();
+    state.parties.forEach(p => set.add(p.name));
+    state.entries.forEach(e => {
+      if (e.party) set.add(e.party);
     });
-  }, []);
+    return Array.from(set);
+  }, [state.parties, state.entries]);
 
-  const addPerson = useCallback((p: Person) => {
-    setState(s => ({ ...s, people: [...s.people, p] }));
-  }, []);
+  // Overall totals
+  const totalIn = useMemo(
+    () => r2(state.entries.filter(e => e.type === 'in').reduce((s, e) => s + e.amount, 0)),
+    [state.entries]
+  );
 
-  const updatePerson = useCallback((oldKey: string, p: Person) => {
-    setState(s => ({
-      ...s,
-      people: s.people.map(x => (x.k === oldKey ? p : x)),
-      loans: s.loans.map(l =>
-        l.p.toLowerCase() === oldKey ? { ...l, p: p.name } : l
-      ),
-    }));
-  }, []);
+  const totalOut = useMemo(
+    () => r2(state.entries.filter(e => e.type === 'out').reduce((s, e) => s + e.amount, 0)),
+    [state.entries]
+  );
 
-  const deletePerson = useCallback((key: string) => {
-    setState(s => ({ ...s, people: s.people.filter(x => x.k !== key) }));
-  }, []);
+  const totalBalance = useMemo(() => r2(totalIn - totalOut), [totalIn, totalOut]);
 
-  const addCategory = useCallback((kind: TxKind, name: string, emoji: string) => {
-    setState(s => ({
-      ...s,
-      cats: { ...s.cats, [kind]: { ...s.cats[kind], [name]: emoji } },
-    }));
-  }, []);
+  const cashBalance = useMemo(() => {
+    const cIn = state.entries
+      .filter(e => e.account === 'Cash' && e.type === 'in')
+      .reduce((s, e) => s + e.amount, 0);
+    const cOut = state.entries
+      .filter(e => e.account === 'Cash' && e.type === 'out')
+      .reduce((s, e) => s + e.amount, 0);
+    return r2(cIn - cOut);
+  }, [state.entries]);
 
-  const updateCategory = useCallback(
-    (kind: TxKind, oldName: string, newName: string, emoji: string) => {
+  const bankBalance = useMemo(() => {
+    const bIn = state.entries
+      .filter(e => e.account === 'Bank' && e.type === 'in')
+      .reduce((s, e) => s + e.amount, 0);
+    const bOut = state.entries
+      .filter(e => e.account === 'Bank' && e.type === 'out')
+      .reduce((s, e) => s + e.amount, 0);
+    return r2(bIn - bOut);
+  }, [state.entries]);
+
+  // Mutations
+  const addEntry = useCallback(
+    async (entry: Omit<Entry, 'id' | 'runningBalance'>) => {
+      const tempId = Date.now();
+      const newEntry: Entry = {
+        ...entry,
+        id: tempId,
+      };
+
+      // 1. Optimistic local state update
       setState(s => {
-        const rebuilt: Record<string, string> = {};
-        for (const [c, e] of Object.entries(s.cats[kind])) {
-          if (c === oldName) rebuilt[newName] = emoji;
-          else rebuilt[c] = e;
-        }
-        const tx = newName !== oldName
-          ? s.tx.map(t => t.k === kind && t.c === oldName ? { ...t, c: newName } : t)
-          : s.tx;
-        return { ...s, cats: { ...s.cats, [kind]: rebuilt }, tx };
+        const partyExists = s.parties.some(
+          p => p.name.trim().toLowerCase() === entry.party.trim().toLowerCase()
+        );
+        const newParties = partyExists
+          ? s.parties
+          : [...s.parties, { name: entry.party.trim() }];
+
+        return {
+          ...s,
+          entries: [...s.entries, newEntry],
+          parties: newParties,
+        };
       });
+
+      // 2. Persist to Supabase DB if backend configured
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const inserted = await insertEntryIntoDb(entry);
+          // Replace temp id with real database id
+          setState(s => ({
+            ...s,
+            entries: s.entries.map(e => (e.id === tempId ? inserted : e)),
+          }));
+          // Ensure party exists in rbook_parties
+          await upsertPartyInDb(entry.party);
+        } catch (err) {
+          console.error('Failed to save entry to Supabase:', err);
+        }
+      }
     },
     []
   );
 
-  const deleteCategory = useCallback((kind: TxKind, name: string) => {
-    setState(s => {
-      const updated = { ...s.cats[kind] };
-      delete updated[name];
-      return { ...s, cats: { ...s.cats, [kind]: updated } };
-    });
-  }, []);
+  const updateEntry = useCallback(
+    async (
+      id: number,
+      updated: Partial<Omit<Entry, 'id' | 'runningBalance'>>
+    ) => {
+      // 1. Optimistic update
+      setState(s => ({
+        ...s,
+        entries: s.entries.map(e => (e.id === id ? { ...e, ...updated } : e)),
+      }));
 
-  const ctx: KhataCtx = useMemo(
-    () => ({
-      state,
-      accounts,
-      isLoaded,
-      total,
-      accBal,
-      monthTx,
-      peopleList,
-      addTx,
-      updateTx,
-      delTx,
-      addLoan,
-      updateLoan,
-      delLoan,
-      addPerson,
-      updatePerson,
-      deletePerson,
-      addCategory,
-      updateCategory,
-      deleteCategory,
-      ensurePerson,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state]
+      // 2. Persist to Supabase DB
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await updateEntryInDb(id, updated);
+          if (updated.party) {
+            await upsertPartyInDb(updated.party);
+          }
+        } catch (err) {
+          console.error('Failed to update entry in Supabase:', err);
+        }
+      }
+    },
+    []
   );
 
-  return <Ctx.Provider value={ctx}>{children}</Ctx.Provider>;
+  const deleteEntry = useCallback(
+    async (id: number) => {
+      // 1. Optimistic update
+      setState(s => ({
+        ...s,
+        entries: s.entries.filter(e => e.id !== id),
+      }));
+
+      // 2. Delete from Supabase DB
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await deleteEntryFromDb(id);
+        } catch (err) {
+          console.error('Failed to delete entry in Supabase:', err);
+        }
+      }
+    },
+    []
+  );
+
+  const addParty = useCallback(
+    async (name: string, phone = '') => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+
+      // 1. Optimistic update
+      setState(s => {
+        const k = trimmed.toLowerCase();
+        if (s.parties.some(p => p.name.trim().toLowerCase() === k)) return s;
+        return {
+          ...s,
+          parties: [...s.parties, { name: trimmed, phone: phone.trim() }],
+        };
+      });
+
+      // 2. Persist to Supabase DB
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await upsertPartyInDb(trimmed, phone);
+        } catch (err) {
+          console.error('Failed to save party to Supabase:', err);
+        }
+      }
+    },
+    []
+  );
+
+  const deleteParty = useCallback(
+    async (name: string) => {
+      const trimmed = name.trim();
+      // 1. Optimistic update
+      setState(s => {
+        const k = trimmed.toLowerCase();
+        return {
+          ...s,
+          parties: s.parties.filter(p => p.name.trim().toLowerCase() !== k),
+        };
+      });
+
+      // 2. Persist to Supabase DB
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await deletePartyFromDb(trimmed);
+        } catch (err) {
+          console.error('Failed to delete party from Supabase:', err);
+        }
+      }
+    },
+    []
+  );
+
+  return (
+    <Ctx.Provider
+      value={{
+        isLoaded,
+        isBackendConnected,
+        entries,
+        parties,
+        accounts,
+        totalBalance,
+        totalIn,
+        totalOut,
+        cashBalance,
+        bankBalance,
+        addEntry,
+        updateEntry,
+        deleteEntry,
+        addParty,
+        deleteParty,
+        allPartyNames,
+      }}
+    >
+      {children}
+    </Ctx.Provider>
+  );
 }
 
-export function useKhata(): KhataCtx {
+export function useKhata() {
   const c = useContext(Ctx);
   if (!c) throw new Error('useKhata must be inside KhataProvider');
   return c;

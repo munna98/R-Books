@@ -1,28 +1,18 @@
-import { AppState, Categories, PersonEntry, Loan } from './types';
-
-export const DEFAULT_CATS: Categories = {
-  in: {},
-  out: {},
-};
+import { AppState, Entry, PartySummary } from './types';
 
 export const DEFAULT_ACCOUNTS = ['Cash', 'Bank'];
+export const STORAGE_KEY = 'rbooks-v2';
+export const LEGACY_KEYS = ['rbooks-v1', 'khata-v1'];
 
-export const STORAGE_KEY = 'rbooks-v1';
+export const QUICK_SUGGESTIONS = [
+  'Owner / Myself',
+  'Shop Sales',
+  'Supplier Payment',
+  'Customer Payment',
+  'Tea & Snacks',
+  'Rent & Bills',
+];
 
-export const LOAN_LABELS: Record<string, string> = {
-  gave: 'You Gave',
-  got: 'You Got',
-  took: 'You Got',
-  paid: 'You Gave',
-};
-export const LOAN_SHORT: Record<string, string> = {
-  gave: 'Gave',
-  got: 'Got',
-  took: 'Got',
-  paid: 'Gave',
-};
-
-/** Pad to local ISO date */
 export function isoDate(d = new Date()): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
     .toISOString()
@@ -30,76 +20,181 @@ export function isoDate(d = new Date()): string {
 }
 
 export function inr(n: number): string {
-  return '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  return '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
 
 export function r2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-export function sum(arr: { k: string; a: number }[], k: string): number {
-  return arr.filter(t => t.k === k).reduce((s, t) => s + t.a, 0);
-}
-
-export function bal(arr: { k: string; a: number }[]): number {
-  return sum(arr, 'in') - sum(arr, 'out');
-}
-
-export function loanContrib(l: Loan): number {
-  return l.k === 'gave' || l.k === 'paid' ? l.a : -l.a;
-}
-
-export function buildPeopleList(state: AppState): PersonEntry[] {
-  const m: Record<string, PersonEntry> = {};
-  state.people.forEach(p => {
-    m[p.k] = { key: p.k, name: p.name, phone: p.phone || '', net: 0, items: [] };
-  });
-  [...state.loans]
-    .sort((a, b) => a.d.localeCompare(b.d) || a.id - b.id)
-    .forEach(l => {
-      const x = m[l.p.toLowerCase()];
-      if (x) { x.net += loanContrib(l); x.items.push(l); }
-    });
-  return Object.values(m).sort(
-    (a, b) => Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name)
+export function computeRunningBalances(entries: Entry[]): Entry[] {
+  // Sort oldest to newest
+  const sorted = [...entries].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.id - b.id
   );
+
+  let running = 0;
+  return sorted.map(e => {
+    running += e.type === 'in' ? e.amount : -e.amount;
+    return {
+      ...e,
+      runningBalance: r2(running),
+    };
+  });
+}
+
+export function buildPartiesSummary(
+  entries: Entry[],
+  savedParties: { name: string; phone?: string }[] = []
+): PartySummary[] {
+  const map: Record<string, PartySummary> = {};
+
+  // Initialize from saved parties
+  savedParties.forEach(p => {
+    const k = p.name.trim().toLowerCase();
+    map[k] = {
+      name: p.name.trim(),
+      key: k,
+      phone: p.phone,
+      totalIn: 0,
+      totalOut: 0,
+      net: 0,
+      count: 0,
+      lastDate: '',
+      items: [],
+    };
+  });
+
+  // Aggregate entries
+  entries.forEach(e => {
+    const partyName = (e.party || 'General').trim();
+    const k = partyName.toLowerCase();
+    if (!map[k]) {
+      map[k] = {
+        name: partyName,
+        key: k,
+        phone: '',
+        totalIn: 0,
+        totalOut: 0,
+        net: 0,
+        count: 0,
+        lastDate: e.date,
+        items: [],
+      };
+    }
+    const p = map[k];
+    if (e.type === 'in') {
+      p.totalIn += e.amount;
+    } else {
+      p.totalOut += e.amount;
+    }
+    p.net = r2(p.totalOut - p.totalIn);
+    p.count += 1;
+    if (!p.lastDate || e.date > p.lastDate) {
+      p.lastDate = e.date;
+    }
+    p.items.push(e);
+  });
+
+  return Object.values(map).sort((a, b) => {
+    // Keep 'Owner / Myself' at the top if it exists
+    if (a.key.includes('owner') || a.key.includes('myself')) return -1;
+    if (b.key.includes('owner') || b.key.includes('myself')) return 1;
+    return b.count - a.count || Math.abs(b.net) - Math.abs(a.net);
+  });
 }
 
 export function loadState(): AppState {
   if (typeof window === 'undefined') return makeDefault();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('khata-v1');
-    if (!raw) return makeDefault();
-    const s: AppState = JSON.parse(raw);
-    // back-compat
-    if (!s.cats) s.cats = { in: {}, out: {} };
-    if (!s.loans) s.loans = [];
-    if (!s.people) s.people = [];
-    if (!s.accts) s.accts = [{ n: 'Cash' }, { n: 'Bank' }];
-    // ensure people exist for all loan counterparties
-    s.loans.forEach(l => {
-      const k = l.p.toLowerCase();
-      if (!s.people.some(p => p.k === k)) s.people.push({ k, name: l.p, phone: '' });
-    });
-    // fix unknown accounts
-    s.tx.forEach(t => { if (!DEFAULT_ACCOUNTS.includes(t.ac)) t.ac = 'Bank'; });
-    return s;
+    // First try the new v2 storage
+    const rawV2 = localStorage.getItem(STORAGE_KEY);
+    if (rawV2) {
+      const parsed: AppState = JSON.parse(rawV2);
+      if (Array.isArray(parsed.entries)) {
+        return parsed;
+      }
+    }
+
+    // Attempt migration from legacy storage keys
+    for (const key of LEGACY_KEYS) {
+      const rawOld = localStorage.getItem(key);
+      if (rawOld) {
+        const oldState = JSON.parse(rawOld);
+        const migrated = migrateLegacyState(oldState);
+        saveState(migrated);
+        return migrated;
+      }
+    }
+
+    return makeDefault();
   } catch {
     return makeDefault();
   }
 }
 
+export function migrateLegacyState(old: any): AppState {
+  const entries: Entry[] = [];
+  const parties: { name: string; phone?: string }[] = [];
+
+  if (Array.isArray(old.people)) {
+    old.people.forEach((p: any) => {
+      if (p.name) parties.push({ name: p.name, phone: p.phone || '' });
+    });
+  }
+
+  // Migrate transactions
+  if (Array.isArray(old.tx)) {
+    old.tx.forEach((t: any) => {
+      entries.push({
+        id: t.id || Date.now() + Math.random(),
+        type: t.k === 'in' ? 'in' : 'out',
+        amount: Number(t.a) || 0,
+        party: t.c || 'General',
+        account: t.ac || 'Cash',
+        date: t.d || isoDate(),
+        note: t.note || '',
+      });
+    });
+  }
+
+  // Migrate loans
+  if (Array.isArray(old.loans)) {
+    old.loans.forEach((l: any) => {
+      const isOut = l.k === 'gave' || l.k === 'paid';
+      entries.push({
+        id: l.id || Date.now() + Math.random(),
+        type: isOut ? 'out' : 'in',
+        amount: Number(l.a) || 0,
+        party: l.p || 'General',
+        account: l.ac || 'Cash',
+        date: l.d || isoDate(),
+        note: l.note || '',
+      });
+    });
+  }
+
+  // Sort chronologically
+  entries.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+
+  return {
+    entries,
+    parties,
+  };
+}
+
 export function saveState(s: AppState): void {
   if (typeof window === 'undefined') return;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {}
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+  } catch {}
 }
 
 export function makeDefault(): AppState {
   return {
-    accts: [{ n: 'Cash' }, { n: 'Bank' }],
-    tx: [],
-    loans: [],
-    people: [],
-    cats: { in: {}, out: {} },
+    entries: [],
+    parties: [
+      { name: 'Owner / Myself' },
+    ],
   };
 }

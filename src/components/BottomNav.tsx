@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Home, BarChart2, Handshake, Settings, Plus, type LucideIcon } from 'lucide-react';
+import { Home, PieChart, Users, ReceiptText, Plus, type LucideIcon } from 'lucide-react';
 import { View } from '@/app/page';
 
 interface NavItem {
@@ -10,11 +10,14 @@ interface NavItem {
   label: string;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const LEFT_ITEMS: NavItem[] = [
   { v: 'home', icon: Home, label: 'Home' },
-  { v: 'reports', icon: BarChart2, label: 'Reports' },
-  { v: 'loans', icon: Handshake, label: 'Loans' },
-  { v: 'manage', icon: Settings, label: 'Manage' },
+  { v: 'loans', icon: Users, label: 'Parties' },
+];
+
+const RIGHT_ITEMS: NavItem[] = [
+  { v: 'statements', icon: ReceiptText, label: 'Statements' },
+  { v: 'reports', icon: PieChart, label: 'Reports' },
 ];
 
 export default function BottomNav({
@@ -36,39 +39,55 @@ export default function BottomNav({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-around',
-        padding: '8px 12px',
-        paddingBottom: 'calc(8px + env(safe-area-inset-bottom, 0px))',
+        padding: '6px 8px',
+        paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
         zIndex: 10,
         boxShadow: '0 -1px 0 var(--line)',
       }}
     >
-      {NAV_ITEMS.slice(0, 2).map(({ v, icon, label }) => (
-        <NavBtn key={v} Icon={icon} label={label} active={view === v} onClick={() => setView(v)} />
+      {/* 2 Tabs on the Left */}
+      {LEFT_ITEMS.map(({ v, icon, label }) => (
+        <NavBtn
+          key={v}
+          Icon={icon}
+          label={label}
+          active={view === v}
+          onClick={() => setView(v)}
+        />
       ))}
 
-      {/* FAB */}
+      {/* Center Elevated FAB */}
       <button
         onClick={onFab}
         aria-label="Add entry"
         style={{
-          width: 56,
-          height: 56,
+          width: 50,
+          height: 50,
           borderRadius: '50%',
           background: 'var(--accent)',
-          color: 'var(--on-acc)',
-          boxShadow: '0 6px 20px rgba(26,58,92,.45)',
+          color: '#ffffff',
+          boxShadow: '0 4px 16px rgba(30,58,138,0.4)',
           display: 'grid',
           placeItems: 'center',
-          marginTop: -24,
-          transition: 'transform .15s, box-shadow .15s',
+          marginTop: -20,
+          border: 0,
+          cursor: 'pointer',
+          transition: 'transform .15s',
           flexShrink: 0,
         }}
       >
-        <Plus size={28} strokeWidth={2.4} />
+        <Plus size={26} strokeWidth={2.6} />
       </button>
 
-      {NAV_ITEMS.slice(2).map(({ v, icon, label }) => (
-        <NavBtn key={v} Icon={icon} label={label} active={view === v} onClick={() => setView(v)} />
+      {/* 2 Tabs on the Right */}
+      {RIGHT_ITEMS.map(({ v, icon, label }) => (
+        <NavBtn
+          key={v}
+          Icon={icon}
+          label={label}
+          active={view === v}
+          onClick={() => setView(v)}
+        />
       ))}
     </nav>
   );
@@ -96,13 +115,15 @@ function NavBtn({
         fontSize: '.7rem',
         fontWeight: active ? 700 : 500,
         color: active ? 'var(--accent)' : 'var(--mute)',
-        width: 58,
-        padding: '4px 0',
-        transition: 'color .15s',
+        background: 'none',
+        border: 0,
+        cursor: 'pointer',
+        padding: '4px 6px',
+        minWidth: 54,
       }}
     >
-      <Icon size={20} strokeWidth={active ? 2.4 : 1.9} />
-      <span>{label}</span>
+      <Icon size={19} strokeWidth={active ? 2.4 : 1.8} />
+      <span style={{ letterSpacing: '-0.2px' }}>{label}</span>
     </button>
   );
 }
