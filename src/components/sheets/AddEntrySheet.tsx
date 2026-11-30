@@ -286,28 +286,23 @@ export default function AddEntrySheet({
       </div>
 
       {/* Date & Optional Note */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 18, alignItems: 'flex-start' }}>
-        <div style={{ width: '135px', flexShrink: 0 }}>
-          <input
-            type="date"
-            value={date}
-            onChange={e => setDate(e.target.value)}
-            style={{
-              width: '100%',
-              background: 'var(--bg)',
-              border: '1.5px solid var(--line)',
-              borderRadius: 'var(--radius-sm)',
-              padding: '10px 10px',
-              color: 'var(--ink)',
-              outline: 0,
-              fontSize: '.85rem',
-              fontWeight: 600,
-            }}
-          />
-          <div style={{ fontSize: '.7rem', color: 'var(--mute)', marginTop: 3, textAlign: 'center', fontWeight: 600 }}>
-            {formatDDMMYYYY(date)}
-          </div>
-        </div>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+        <input
+          type="date"
+          value={date}
+          onChange={e => setDate(e.target.value)}
+          style={{
+            width: '135px',
+            background: 'var(--bg)',
+            border: '1.5px solid var(--line)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '10px 12px',
+            color: 'var(--ink)',
+            outline: 0,
+            fontSize: '.85rem',
+            fontWeight: 600,
+          }}
+        />
         <input
           value={note}
           onChange={e => setNote(e.target.value)}

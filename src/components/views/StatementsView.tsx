@@ -775,7 +775,7 @@ export default function StatementsView({
             >
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: '.72rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 4 }}>
-                  From ({formatDDMMYYYY(customStart)})
+                  From
                 </div>
                 <input
                   type="date"
@@ -794,7 +794,7 @@ export default function StatementsView({
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: '.72rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 4 }}>
-                  To ({formatDDMMYYYY(customEnd)})
+                  To
                 </div>
                 <input
                   type="date"
