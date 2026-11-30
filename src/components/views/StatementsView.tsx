@@ -258,7 +258,9 @@ export default function StatementsView({
       {preset === 'custom' && (
         <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '.7rem', color: 'var(--mute)', marginBottom: 2 }}>From Date</div>
+            <div style={{ fontSize: '.7rem', color: 'var(--mute)', marginBottom: 2 }}>
+              From Date ({formatDDMMYYYY(customStart)})
+            </div>
             <input
               type="date"
               value={customStart}
@@ -275,7 +277,9 @@ export default function StatementsView({
             />
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '.7rem', color: 'var(--mute)', marginBottom: 2 }}>To Date</div>
+            <div style={{ fontSize: '.7rem', color: 'var(--mute)', marginBottom: 2 }}>
+              To Date ({formatDDMMYYYY(customEnd)})
+            </div>
             <input
               type="date"
               value={customEnd}
