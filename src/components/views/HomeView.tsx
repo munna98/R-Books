@@ -26,7 +26,6 @@ export default function HomeView({
     totalOut,
     cashBalance,
     bankBalance,
-    isBackendConnected,
   } = useKhata();
 
   const [search, setSearch] = useState('');
@@ -64,34 +63,8 @@ export default function HomeView({
           margin: '4px 4px 14px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0 }}>R Book</h2>
-          {isBackendConnected && (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                fontSize: '.68rem',
-                fontWeight: 600,
-                color: '#16a34a',
-                background: 'rgba(22, 163, 74, 0.1)',
-                padding: '2px 8px',
-                borderRadius: 12,
-              }}
-            >
-              <span
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: '50%',
-                  background: '#16a34a',
-                  display: 'inline-block',
-                }}
-              />
-              Cloud Sync
-            </span>
-          )}
         </div>
       </div>
 
