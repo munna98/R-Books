@@ -473,12 +473,23 @@ export default function StatementsView({
             whiteSpace: 'nowrap',
           }}
         >
+          {typeFilter !== 'all' && (
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: typeFilter === 'in' ? 'var(--green)' : 'var(--red)',
+                display: 'inline-block',
+              }}
+            />
+          )}
           <span>
             {typeFilter === 'all'
               ? 'All Types'
               : typeFilter === 'in'
-              ? '🟢 Cash IN'
-              : '🔴 Cash OUT'}
+              ? 'Cash IN'
+              : 'Cash OUT'}
           </span>
         </button>
 
@@ -910,9 +921,9 @@ export default function StatementsView({
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
             {[
-              { v: 'all', label: 'All Types' },
-              { v: 'in', label: '🟢 Cash IN' },
-              { v: 'out', label: '🔴 Cash OUT' },
+              { v: 'all', label: 'All Types', dot: null },
+              { v: 'in', label: 'Cash IN', dot: 'var(--green)' },
+              { v: 'out', label: 'Cash OUT', dot: 'var(--red)' },
             ].map(opt => (
               <button
                 key={opt.v}
@@ -924,6 +935,10 @@ export default function StatementsView({
                   fontSize: '.82rem',
                   fontWeight: 600,
                   textAlign: 'center',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
                   background:
                     typeFilter === opt.v
                       ? opt.v === 'in'
@@ -946,7 +961,18 @@ export default function StatementsView({
                   transition: 'all .15s',
                 }}
               >
-                {opt.label}
+                {opt.dot && (
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      background: typeFilter === opt.v ? '#ffffff' : opt.dot,
+                      display: 'inline-block',
+                    }}
+                  />
+                )}
+                <span>{opt.label}</span>
               </button>
             ))}
           </div>

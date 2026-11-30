@@ -127,7 +127,16 @@ export default function AddEntrySheet({
             gap: 6,
           }}
         >
-          <span>🟢 Cash IN (+)</span>
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: '50%',
+              background: type === 'in' ? '#fff' : 'var(--green)',
+              display: 'inline-block',
+            }}
+          />
+          <span>Cash IN (+)</span>
         </button>
 
         <button
@@ -151,7 +160,16 @@ export default function AddEntrySheet({
             gap: 6,
           }}
         >
-          <span>🔴 Cash OUT (-)</span>
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: '50%',
+              background: type === 'out' ? '#fff' : 'var(--red)',
+              display: 'inline-block',
+            }}
+          />
+          <span>Cash OUT (-)</span>
         </button>
       </div>
 
