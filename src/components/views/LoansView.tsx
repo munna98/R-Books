@@ -511,7 +511,7 @@ function PartyDetails({
             cursor: 'pointer',
           }}
         >
-          {isOwner ? '- Take Money from Biz' : '+ You Paid'}
+          {isOwner ? '- Take Money from Biz' : 'Pay'}
         </button>
         <button
           onClick={() => openAdd('in', p.name)}
@@ -527,7 +527,7 @@ function PartyDetails({
             cursor: 'pointer',
           }}
         >
-          {isOwner ? '+ Put Money into Biz' : '+ You Received'}
+          {isOwner ? '+ Put Money into Biz' : 'Receive'}
         </button>
       </div>
 
