@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Banknote, Landmark, User } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Banknote, Landmark } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { isoDate } from '@/lib/store';
 import { GrabHandle, PrimaryBtn, DangerBtn, Sheet } from '@/components/ui';
+import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry, EntryType } from '@/lib/types';
 
 export default function AddEntrySheet({
@@ -20,7 +21,7 @@ export default function AddEntrySheet({
   editEntry?: Entry | null;
   onClose: () => void;
 }) {
-  const { addEntry, updateEntry, deleteEntry, allPartyNames } = useKhata();
+  const { addEntry, updateEntry, deleteEntry, allPartyNames, parties } = useKhata();
 
   const [type, setType] = useState<EntryType>(initialType);
   const [amount, setAmount] = useState('');
@@ -29,7 +30,6 @@ export default function AddEntrySheet({
   const [date, setDate] = useState(isoDate());
   const [note, setNote] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
-  const partyRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -199,44 +199,18 @@ export default function AddEntrySheet({
         </div>
       </div>
 
-      {/* Party Input */}
+      {/* Party Combobox Select Input */}
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
           Party
         </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            background: 'var(--bg)',
-            border: '1.5px solid var(--line)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '0 12px',
-          }}
-        >
-          <User size={18} color="var(--mute)" style={{ marginRight: 8 }} />
-          <input
-            ref={partyRef}
-            list="parties-datalist"
-            value={party}
-            onChange={e => setParty(e.target.value)}
-            placeholder="Party name"
-            style={{
-              flex: 1,
-              padding: '12px 0',
-              border: 0,
-              background: 'none',
-              outline: 0,
-              fontSize: '.95rem',
-              color: 'var(--ink)',
-            }}
-          />
-          <datalist id="parties-datalist">
-            {allPartyNames.map(name => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
-        </div>
+        <PartyCombobox
+          value={party}
+          onChange={setParty}
+          parties={parties}
+          allPartyNames={allPartyNames}
+          placeholder="Select or search party..."
+        />
       </div>
 
       {/* Payment Account: Cash vs Bank */}
