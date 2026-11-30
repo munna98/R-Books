@@ -223,8 +223,8 @@ export default function ReportsView() {
           value={statTab}
           onChange={setStatTab}
           options={[
-            { v: 'in', label: 'Cash IN by Source', color: 'var(--green)' },
-            { v: 'out', label: 'Cash OUT by Purpose', color: 'var(--red)' },
+            { v: 'in', label: 'Cash IN', color: 'var(--green)' },
+            { v: 'out', label: 'Cash OUT', color: 'var(--red)' },
           ]}
         />
       </div>
