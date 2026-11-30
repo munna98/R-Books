@@ -13,7 +13,7 @@ import {
   ReceiptText,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { inr, isoDate, r2 } from '@/lib/store';
+import { formatDDMMYYYY, inr, isoDate, r2 } from '@/lib/store';
 import { Card, Seg } from '@/components/ui';
 import type { Entry, EntryType } from '@/lib/types';
 
@@ -115,7 +115,7 @@ export default function StatementsView({
   function handleDownloadCSV() {
     const headers = ['Date', 'Party / Purpose', 'Account', 'Type', 'Amount (INR)', 'Note'];
     const rows = periodEntries.map(e => [
-      e.date,
+      formatDDMMYYYY(e.date),
       `"${(e.party || '').replace(/"/g, '""')}"`,
       e.account,
       e.type === 'in' ? 'Cash IN' : 'Cash OUT',
@@ -131,7 +131,9 @@ export default function StatementsView({
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
     const partyTag = partyFilter !== 'all' ? `_${partyFilter.replace(/\s+/g, '_')}` : '';
-    link.setAttribute('download', `RBook_Statement${partyTag}_${startDate || 'all'}_to_${endDate || today}.csv`);
+    const startTag = startDate ? formatDDMMYYYY(startDate) : 'all';
+    const endTag = endDate ? formatDDMMYYYY(endDate) : formatDDMMYYYY(today);
+    link.setAttribute('download', `RBook_Statement${partyTag}_${startTag}_to_${endTag}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -148,7 +150,7 @@ export default function StatementsView({
         ? 'This Year'
         : preset === 'all'
         ? 'All Time'
-        : `${startDate} to ${endDate}`;
+        : `${formatDDMMYYYY(startDate)} to ${formatDDMMYYYY(endDate)}`;
 
     const partyLine = partyFilter !== 'all' ? `*Party:* ${partyFilter}\n` : '';
     const text =
@@ -485,7 +487,7 @@ export default function StatementsView({
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {e.date}
+                    {formatDDMMYYYY(e.date)}
                     {e.note ? ` · ${e.note}` : ''}
                   </div>
                 </div>

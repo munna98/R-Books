@@ -8,7 +8,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { inr, isoDate } from '@/lib/store';
+import { formatDDMMYYYY, inr, isoDate } from '@/lib/store';
 import { Card } from '@/components/ui';
 import type { Entry, EntryType } from '@/lib/types';
 
@@ -221,14 +221,12 @@ export default function HomeView({
           {sortedDays.map(day => {
             const dayEntries = byDay[day];
             const dObj = new Date(day + 'T00:00:00');
+            const weekday = dObj.toLocaleDateString('en-IN', { weekday: 'short' });
+            const formattedDate = formatDDMMYYYY(day);
             const dayLabel =
               day === isoDate()
-                ? 'Today'
-                : dObj.toLocaleDateString('en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    weekday: 'short',
-                  });
+                ? `Today • ${formattedDate}`
+                : `${formattedDate} (${weekday})`;
 
             return (
               <div key={day} style={{ marginBottom: 14 }}>

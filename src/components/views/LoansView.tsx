@@ -17,7 +17,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { inr, r2 } from '@/lib/store';
+import { formatDDMMYYYY, inr, r2 } from '@/lib/store';
 import { Card, ListRow } from '@/components/ui';
 import AddPartySheet from '@/components/sheets/AddPartySheet';
 import type { Entry, EntryType, PartySummary } from '@/lib/types';
@@ -111,7 +111,7 @@ export default function LoansView({
       >
         <div>
           <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>
-            You&apos;ll get (Market)
+            You&apos;ll get
           </div>
           <div
             className="num"
@@ -123,7 +123,7 @@ export default function LoansView({
         <div style={{ width: 1, background: 'var(--line)' }} />
         <div>
           <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>
-            You owe (Market)
+            You owe
           </div>
           <div
             className="num"
@@ -636,7 +636,7 @@ function PartyDetails({
                 </span>
               </div>
               <div style={{ color: 'var(--mute)', fontSize: '.76rem', marginTop: 2 }}>
-                {e.date}
+                {formatDDMMYYYY(e.date)}
                 {e.note ? ` · ${e.note}` : ''}
               </div>
             </div>
