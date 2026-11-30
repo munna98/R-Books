@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { formatDDMMYYYY, inr, isoDate, r2 } from '@/lib/store';
+import { shareStatementImage } from '@/lib/statementImage';
 import { Card, Seg, Sheet, GrabHandle, PrimaryBtn } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry, EntryType } from '@/lib/types';
@@ -48,7 +49,8 @@ export default function StatementsView({
   const [customStart, setCustomStart] = useState(currentMonth + '-01');
   const [customEnd, setCustomEnd] = useState(today);
 
-  const [copied, setCopied] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareSuccess, setShareSuccess] = useState<string | null>(null);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -172,37 +174,32 @@ export default function StatementsView({
     document.body.removeChild(link);
   }
 
-  // Copy text statement for WhatsApp
-  function handleCopyText() {
-    const periodLabel =
-      preset === 'this_month'
-        ? 'This Month'
-        : preset === 'last_month'
-        ? 'Last Month'
-        : preset === 'this_year'
-        ? 'This Year'
-        : preset === 'all'
-        ? 'All Time'
-        : `${formatDDMMYYYY(startDate)} to ${formatDDMMYYYY(endDate)}`;
+  // Share statement as an image directly to WhatsApp / Native Share sheet
+  async function handleShareImage() {
+    if (isSharing) return;
+    setIsSharing(true);
+    try {
+      const res = await shareStatementImage({
+        periodLabel: presetLabel,
+        partyFilter,
+        accountFilter,
+        typeFilter,
+        openingBalance,
+        totalIn,
+        totalOut,
+        netPeriod,
+        closingBalance,
+        periodEntries,
+      });
 
-    const partyLine = partyFilter !== 'all' ? `*Party:* ${partyFilter}\n` : '';
-    const text =
-      `*R Book Financial Statement*\n` +
-      `---------------------------\n` +
-      `*Period:* ${periodLabel}\n` +
-      partyLine +
-      `*Account:* ${accountFilter === 'all' ? 'All (Cash + Bank)' : accountFilter}\n` +
-      `*Opening Balance:* ${openingBalance < 0 ? '-' : ''}${inr(openingBalance)}\n` +
-      `*Total Cash IN (+):* ${inr(totalIn)}\n` +
-      `*Total Cash OUT (-):* ${inr(totalOut)}\n` +
-      `*Net Cashflow:* ${netPeriod < 0 ? '-' : '+'}${inr(netPeriod)}\n` +
-      `*Closing Balance:* ${closingBalance < 0 ? '-' : ''}${inr(closingBalance)}\n` +
-      `*Total Transactions:* ${periodEntries.length}`;
-
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (res.success) {
+        setShareSuccess(res.method === 'share' ? 'Shared' : 'Saved');
+        setTimeout(() => setShareSuccess(null), 2500);
+      }
+    } catch (err) {
+      console.error('Error sharing statement image:', err);
+    } finally {
+      setIsSharing(false);
     }
   }
 
@@ -224,25 +221,38 @@ export default function StatementsView({
         {/* Share & Download buttons */}
         <div style={{ display: 'flex', gap: 6 }}>
           <button
-            onClick={handleCopyText}
-            title="Share Statement"
+            onClick={handleShareImage}
+            disabled={isSharing}
+            title="Share Statement Image to WhatsApp"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 4,
-              padding: '7px 10px',
+              gap: 5,
+              padding: '7px 11px',
               borderRadius: 10,
-              background: 'var(--card)',
-              border: '1px solid var(--line)',
-              color: copied ? 'var(--green)' : 'var(--ink)',
+              background: shareSuccess ? 'rgba(34,197,94,0.1)' : 'var(--card)',
+              border: `1px solid ${shareSuccess ? 'var(--green)' : 'var(--line)'}`,
+              color: shareSuccess ? 'var(--green)' : 'var(--ink)',
               fontSize: '.75rem',
               fontWeight: 600,
-              cursor: 'pointer',
+              cursor: isSharing ? 'wait' : 'pointer',
               boxShadow: 'var(--shadow-sm)',
+              opacity: isSharing ? 0.7 : 1,
             }}
           >
-            {copied ? <CheckCheck size={14} /> : <Copy size={14} />}
-            <span>{copied ? 'Copied' : 'Share'}</span>
+            {isSharing ? (
+              <span>Creating...</span>
+            ) : shareSuccess ? (
+              <>
+                <Check size={14} color="var(--green)" />
+                <span>{shareSuccess}</span>
+              </>
+            ) : (
+              <>
+                <Share2 size={14} color="var(--accent)" />
+                <span>Share Image</span>
+              </>
+            )}
           </button>
 
           <button
