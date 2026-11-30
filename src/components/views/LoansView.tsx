@@ -11,8 +11,6 @@ import {
   Search,
   Copy,
   CheckCheck,
-  ArrowDownLeft,
-  ArrowUpRight,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
@@ -133,55 +131,6 @@ export default function LoansView({
           </div>
         </div>
       </Card>
-
-      {/* Quick Add Buttons */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 14 }}>
-        <button
-          onClick={() => openAdd('out')}
-          style={{
-            flex: 1,
-            padding: '12px',
-            borderRadius: 'var(--radius-md)',
-            fontWeight: 700,
-            background: 'var(--card)',
-            color: 'var(--red)',
-            boxShadow: 'var(--shadow-sm)',
-            fontSize: '.9rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            border: 0,
-            cursor: 'pointer',
-          }}
-        >
-          <ArrowUpRight size={18} strokeWidth={2.6} />
-          <span>You Paid / Gave</span>
-        </button>
-
-        <button
-          onClick={() => openAdd('in')}
-          style={{
-            flex: 1,
-            padding: '12px',
-            borderRadius: 'var(--radius-md)',
-            fontWeight: 700,
-            background: 'var(--card)',
-            color: 'var(--green)',
-            boxShadow: 'var(--shadow-sm)',
-            fontSize: '.9rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            border: 0,
-            cursor: 'pointer',
-          }}
-        >
-          <ArrowDownLeft size={18} strokeWidth={2.6} />
-          <span>You Received / Got</span>
-        </button>
-      </div>
 
       {/* Search Input */}
       {parties.length > 3 && (
