@@ -63,107 +63,63 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const [isBackendConnected, setIsBackendConnected] = useState(false);
 
-  // Initial load: Supabase DB if configured, otherwise localStorage
+  // Initial load & visibility re-sync: Supabase DB if configured, otherwise localStorage
   useEffect(() => {
     let isCancelled = false;
 
-    async function initializeData() {
-      if (isSupabaseConfigured && supabase) {
-        try {
-          const [dbEntries, dbParties, dbSubAccounts] = await Promise.all([
-            fetchEntriesFromDb(),
-            fetchPartiesFromDb(),
-            fetchSubAccountsFromDb(),
-          ]);
+    async function syncFromSupabase(isInitial = false) {
+      if (!isSupabaseConfigured || !supabase) return;
 
-          if (isCancelled) return;
+      try {
+        const [dbEntries, dbParties, dbSubAccounts] = await Promise.all([
+          fetchEntriesFromDb(),
+          fetchPartiesFromDb(),
+          fetchSubAccountsFromDb(),
+        ]);
 
-          // Check if DB is empty but we have local records to migrate
-          const local = loadState();
-          if (
-            dbEntries.length === 0 &&
-            dbParties.length === 0 &&
-            (local.entries.length > 0 || local.parties.length > 1)
-          ) {
-            console.log('Migrating local entries to Supabase backend...');
-            // Migrate parties
-            for (const p of local.parties) {
-              if (p.name) {
-                await upsertPartyInDb(p.name, p.phone || '');
-              }
-            }
-            // Migrate sub-accounts
-            for (const sub of local.subAccounts || []) {
-              if (sub.party && sub.name) {
-                await upsertPartyInDb(sub.party);
-                await upsertSubAccountInDb(sub.party, sub.name, sub.phone || '');
-              }
-            }
-            // Migrate entries
-            for (const e of local.entries) {
-              await insertEntryIntoDb({
-                type: e.type,
-                amount: e.amount,
-                party: e.party,
-                subAccount: e.subAccount || '',
-                account: e.account,
-                date: e.date,
-                note: e.note || '',
-              });
-            }
+        if (isCancelled) return;
 
-            // Refetch after migration
-            const [syncedEntries, syncedParties, syncedSubAccounts] = await Promise.all([
-              fetchEntriesFromDb(),
-              fetchPartiesFromDb(),
-              fetchSubAccountsFromDb(),
-            ]);
+        const defaultParties =
+          dbParties.length > 0 ? dbParties : [{ name: 'Owner / Myself' }];
 
-            if (!isCancelled) {
-              const nextState: AppState = {
-                entries: syncedEntries,
-                parties: syncedParties,
-                subAccounts: syncedSubAccounts,
-              };
-              setState(nextState);
-              saveState(nextState);
-              setIsBackendConnected(true);
-              setIsLoaded(true);
-            }
-            return;
-          }
-
-          const defaultParties = dbParties.length > 0
-            ? dbParties
-            : [{ name: 'Owner / Myself' }];
-
-          const nextState: AppState = {
-            entries: dbEntries,
-            parties: defaultParties,
-            subAccounts: dbSubAccounts,
-          };
-          setState(nextState);
-          // Keep localStorage updated as cache
-          saveState(nextState);
-          setIsBackendConnected(true);
-          setIsLoaded(true);
-        } catch (err) {
-          console.error('Failed to load from Supabase DB, falling back to local storage:', err);
-          if (!isCancelled) {
-            setState(loadState());
-            setIsLoaded(true);
-          }
-        }
-      } else {
-        // Fallback to local storage
-        if (!isCancelled) {
+        const nextState: AppState = {
+          entries: dbEntries,
+          parties: defaultParties,
+          subAccounts: dbSubAccounts,
+        };
+        setState(nextState);
+        // Keep localStorage updated as cache so stale device caches are overwritten
+        saveState(nextState);
+        setIsBackendConnected(true);
+        setIsLoaded(true);
+      } catch (err) {
+        console.error('Failed to load from Supabase DB, falling back to local storage:', err);
+        if (isInitial && !isCancelled) {
           setState(loadState());
           setIsLoaded(true);
         }
       }
     }
 
-    initializeData();
+    if (isSupabaseConfigured && supabase) {
+      syncFromSupabase(true);
+
+      const handleVisibilityChange = () => {
+        if (document.visibilityState === 'visible') {
+          syncFromSupabase(false);
+        }
+      };
+
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      return () => {
+        isCancelled = true;
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      };
+    }
+
+    // Fallback to local storage
+    setState(loadState());
+    setIsLoaded(true);
 
     return () => {
       isCancelled = true;
