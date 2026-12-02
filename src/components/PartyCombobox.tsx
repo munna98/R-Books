@@ -19,7 +19,7 @@ export default function PartyCombobox({
   onChange,
   parties = [],
   allPartyNames = [],
-  placeholder = 'Select or search party...',
+  placeholder = 'Select or search Main Account...',
   autoFocus = false,
 }: PartyComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -282,11 +282,11 @@ export default function PartyCombobox({
               }}
             >
               <Plus size={16} />
-              <span>Use &quot;{query.trim()}&quot; (New Party)</span>
+              <span>Create &quot;{query.trim()}&quot; (New Main Account)</span>
             </div>
           )}
 
-          {/* List of existing parties */}
+          {/* List of existing Main Accounts */}
           {filteredParties.length === 0 && exactMatchExists ? (
             <div
               style={{
@@ -296,7 +296,7 @@ export default function PartyCombobox({
                 color: 'var(--mute)',
               }}
             >
-              No parties found
+              No Main Accounts found
             </div>
           ) : (
             filteredParties.map((name, idx) => {
@@ -347,6 +347,21 @@ export default function PartyCombobox({
                           }}
                         >
                           Owner
+                        </span>
+                      )}
+                      {p && p.subAccounts.length > 0 && (
+                        <span
+                          style={{
+                            fontSize: '.65rem',
+                            fontWeight: 600,
+                            padding: '1px 6px',
+                            borderRadius: 6,
+                            background: 'var(--bg)',
+                            color: 'var(--mute)',
+                            border: '1px solid var(--line)',
+                          }}
+                        >
+                          {p.subAccounts.length} sub
                         </span>
                       )}
                     </div>

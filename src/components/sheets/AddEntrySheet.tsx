@@ -241,20 +241,20 @@ export default function AddEntrySheet({
         </div>
       </div>
 
-      {/* Party Combobox Select Input */}
+      {/* Main Account Combobox Select Input */}
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
-          Party
+          Main Account
         </div>
         <PartyCombobox
           value={party}
           onChange={handlePartyChange}
           parties={parties}
           allPartyNames={allPartyNames}
-          placeholder="Select or search party..."
+          placeholder="Select or search Main Account..."
         />
 
-        {/* Optional Sub-Account Picker (shown once a Party is chosen) */}
+        {/* Optional Sub-Account Picker (shown once a Main Account is chosen) */}
         {party.trim().length > 0 && (
           <div style={{ marginTop: 10 }}>
             <div
@@ -285,7 +285,7 @@ export default function AddEntrySheet({
                   cursor: 'pointer',
                 }}
               >
-                Direct (Parent)
+                Main Account (Direct)
               </button>
 
               {selectedPartySubs.map(sub => {
@@ -339,7 +339,7 @@ export default function AddEntrySheet({
                 }}
               >
                 <Plus size={12} />
-                <span>New</span>
+                <span>New Sub-Account</span>
               </button>
             </div>
 

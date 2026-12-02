@@ -276,14 +276,28 @@ export async function upsertSubAccountInDb(
 export async function deleteSubAccountFromDb(party: string, name: string): Promise<void> {
   if (!supabase) throw new Error('Supabase client is not configured');
 
+  const cleanParty = party.trim();
+  const cleanName = name.trim();
+
+  const { error: entriesError } = await supabase
+    .from(RBOOK_TABLES.ENTRIES)
+    .delete()
+    .eq('party', cleanParty)
+    .eq('sub_account', cleanName);
+
+  if (entriesError) {
+    console.error(`Error deleting entries for sub-account ${cleanParty}/${cleanName}:`, entriesError.message);
+    throw entriesError;
+  }
+
   const { error } = await supabase
     .from(RBOOK_TABLES.SUB_ACCOUNTS)
     .delete()
-    .eq('party_name', party.trim())
-    .eq('name', name.trim());
+    .eq('party_name', cleanParty)
+    .eq('name', cleanName);
 
   if (error) {
-    console.error(`Error deleting sub-account ${party}/${name}:`, error.message);
+    console.error(`Error deleting sub-account ${cleanParty}/${cleanName}:`, error.message);
     throw error;
   }
 }

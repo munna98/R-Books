@@ -919,7 +919,7 @@ export default function StatementsView({
                 letterSpacing: '.4px',
               }}
             >
-              Party / Entity
+              Main Account
             </div>
             {partyFilter !== 'all' && (
               <button
@@ -943,10 +943,10 @@ export default function StatementsView({
             onChange={val => handlePartyFilterChange(val.trim() ? val : 'all')}
             parties={parties}
             allPartyNames={allPartyNames}
-            placeholder="Search party or phone (or empty for all)..."
+            placeholder="Search Main Account or phone (empty for all)..."
           />
 
-          {/* 2b. Sub-Account Filter Section (shown when selected Party has sub-accounts) */}
+          {/* 2b. Sub-Account Filter Section (shown when selected Main Account has sub-accounts) */}
           {selectedPartySummary && selectedPartySummary.subAccounts.length > 0 && (
             <div style={{ marginTop: 12 }}>
               <div
@@ -964,7 +964,7 @@ export default function StatementsView({
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {[
                   { v: 'all', label: 'All (Combined)' },
-                  { v: '__direct__', label: 'Direct Only' },
+                  { v: '__direct__', label: 'Main Account (Direct)' },
                   ...selectedPartySummary.subAccounts.map(sub => ({
                     v: sub.name,
                     label: sub.name,

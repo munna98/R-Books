@@ -502,7 +502,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
   const deleteParty = useCallback(
     async (name: string) => {
       const trimmed = name.trim();
-      // 1. Optimistic update
+      // 1. Optimistic update (matches DB ON DELETE CASCADE)
       setState(s => {
         const k = trimmed.toLowerCase();
         return {
@@ -511,6 +511,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
           subAccounts: (s.subAccounts || []).filter(
             sub => sub.party.trim().toLowerCase() !== k
           ),
+          entries: s.entries.filter(e => e.party.trim().toLowerCase() !== k),
         };
       });
 
@@ -568,6 +569,13 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
             !(
               sub.party.trim().toLowerCase() === pKey &&
               sub.name.trim().toLowerCase() === sKey
+            )
+        ),
+        entries: s.entries.filter(
+          e =>
+            !(
+              e.party.trim().toLowerCase() === pKey &&
+              (e.subAccount || '').trim().toLowerCase() === sKey
             )
         ),
       }));

@@ -158,15 +158,15 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   ctx.fillText(periodLabel, padding + 60, curY + 22);
 
   const filtersArr: string[] = [];
-  if (partyFilter !== 'all') filtersArr.push(`Party: ${partyFilter}`);
+  if (partyFilter !== 'all') filtersArr.push(`Main: ${partyFilter}`);
   if (partyFilter !== 'all' && subAccountFilter && subAccountFilter !== 'all') {
     filtersArr.push(
-      `Sub: ${subAccountFilter === '__direct__' ? 'Direct (Parent)' : subAccountFilter}`
+      `Sub: ${subAccountFilter === '__direct__' ? 'Main Account (Direct)' : subAccountFilter}`
     );
   }
   if (accountFilter !== 'all') filtersArr.push(`Account: ${accountFilter}`);
   if (typeFilter !== 'all') filtersArr.push(`Type: ${typeFilter.toUpperCase()}`);
-  const filterDesc = filtersArr.length > 0 ? filtersArr.join('  •  ') : 'All Parties  •  All Accounts';
+  const filterDesc = filtersArr.length > 0 ? filtersArr.join('  •  ') : 'All Main Accounts  •  All Payment Accounts';
 
   ctx.fillStyle = '#64748B';
   ctx.font = '500 12px system-ui, -apple-system, sans-serif';
