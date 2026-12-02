@@ -162,7 +162,7 @@ export default function AddPartySheet({
       </h3>
 
       {/* Explicit Mode Switcher: Main Account vs Sub-Account */}
-      <div style={{ marginBottom: 10 }}>
+      <div style={{ marginBottom: 14 }}>
         <Seg<AccountCreateMode>
           value={mode}
           onChange={handleModeChange}
@@ -181,23 +181,6 @@ export default function AddPartySheet({
             },
           ]}
         />
-      </div>
-
-      {/* 1-line Clarity Helper */}
-      <div
-        style={{
-          fontSize: '.78rem',
-          color: 'var(--mute)',
-          background: 'var(--bg)',
-          padding: '8px 12px',
-          borderRadius: 10,
-          marginBottom: 14,
-          border: '1px solid var(--line)',
-        }}
-      >
-        {isSubMode
-          ? 'A Sub-Account belongs inside an existing Main Account (e.g. Site A, Branch 1, Advance).'
-          : 'A Main Account is a top-level party, customer, supplier, or business entity.'}
       </div>
 
       {/* Step 1 (Sub-Account mode only): Strict Main Account Picker */}
