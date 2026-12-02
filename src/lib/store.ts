@@ -1,4 +1,10 @@
-import { AppState, Entry, PartySummary } from './types';
+import {
+  AppState,
+  Entry,
+  PartySummary,
+  SubAccountRecord,
+  SubAccountSummary,
+} from './types';
 
 export const DEFAULT_ACCOUNTS = ['Cash', 'Bank'];
 export const STORAGE_KEY = 'rbooks-v2';
@@ -73,57 +79,149 @@ export function computeRunningBalances(entries: Entry[]): Entry[] {
   });
 }
 
+function createEmptyPartySummary(name: string, phone = ''): PartySummary {
+  const clean = name.trim();
+  return {
+    name: clean,
+    key: clean.toLowerCase(),
+    phone,
+    totalIn: 0,
+    totalOut: 0,
+    net: 0,
+    count: 0,
+    lastDate: '',
+    items: [],
+    directIn: 0,
+    directOut: 0,
+    directNet: 0,
+    directItems: [],
+    subAccounts: [],
+  };
+}
+
+function createEmptySubSummary(
+  party: string,
+  name: string,
+  phone = ''
+): SubAccountSummary {
+  const clean = name.trim();
+  return {
+    name: clean,
+    key: clean.toLowerCase(),
+    party: party.trim(),
+    phone,
+    totalIn: 0,
+    totalOut: 0,
+    net: 0,
+    count: 0,
+    lastDate: '',
+    items: [],
+  };
+}
+
+function applyEntryTotals(
+  target: {
+    totalIn: number;
+    totalOut: number;
+    net: number;
+    count: number;
+    lastDate: string;
+    items: Entry[];
+  },
+  e: Entry
+): void {
+  if (e.type === 'in') {
+    target.totalIn += e.amount;
+  } else {
+    target.totalOut += e.amount;
+  }
+  target.net = r2(target.totalOut - target.totalIn);
+  target.count += 1;
+  if (!target.lastDate || e.date > target.lastDate) {
+    target.lastDate = e.date;
+  }
+  target.items.push(e);
+}
+
 export function buildPartiesSummary(
   entries: Entry[],
-  savedParties: { name: string; phone?: string }[] = []
+  savedParties: { name: string; phone?: string }[] = [],
+  savedSubAccounts: SubAccountRecord[] = []
 ): PartySummary[] {
   const map: Record<string, PartySummary> = {};
+  const subMaps: Record<string, Record<string, SubAccountSummary>> = {};
+
+  function ensureParty(name: string, phone = ''): PartySummary {
+    const clean = name.trim() || 'General';
+    const k = clean.toLowerCase();
+    if (!map[k]) {
+      map[k] = createEmptyPartySummary(clean, phone);
+      subMaps[k] = {};
+    } else if (phone && !map[k].phone) {
+      map[k].phone = phone;
+    }
+    return map[k];
+  }
+
+  function ensureSubAccount(
+    partySummary: PartySummary,
+    subName: string,
+    phone = ''
+  ): SubAccountSummary {
+    const cleanSub = subName.trim();
+    const subKey = cleanSub.toLowerCase();
+    const partySubs = subMaps[partySummary.key];
+    if (!partySubs[subKey]) {
+      partySubs[subKey] = createEmptySubSummary(partySummary.name, cleanSub, phone);
+    } else if (phone && !partySubs[subKey].phone) {
+      partySubs[subKey].phone = phone;
+    }
+    return partySubs[subKey];
+  }
 
   // Initialize from saved parties
   savedParties.forEach(p => {
-    const k = p.name.trim().toLowerCase();
-    map[k] = {
-      name: p.name.trim(),
-      key: k,
-      phone: p.phone,
-      totalIn: 0,
-      totalOut: 0,
-      net: 0,
-      count: 0,
-      lastDate: '',
-      items: [],
-    };
+    if (p.name?.trim()) {
+      ensureParty(p.name, p.phone || '');
+    }
+  });
+
+  // Initialize from saved sub-accounts
+  savedSubAccounts.forEach(sub => {
+    if (sub.party?.trim() && sub.name?.trim()) {
+      const parent = ensureParty(sub.party);
+      ensureSubAccount(parent, sub.name, sub.phone || '');
+    }
   });
 
   // Aggregate entries
   entries.forEach(e => {
     const partyName = (e.party || 'General').trim();
-    const k = partyName.toLowerCase();
-    if (!map[k]) {
-      map[k] = {
-        name: partyName,
-        key: k,
-        phone: '',
-        totalIn: 0,
-        totalOut: 0,
-        net: 0,
-        count: 0,
-        lastDate: e.date,
-        items: [],
-      };
-    }
-    const p = map[k];
-    if (e.type === 'in') {
-      p.totalIn += e.amount;
+    const p = ensureParty(partyName);
+    applyEntryTotals(p, e);
+
+    const subName = (e.subAccount || '').trim();
+    if (subName) {
+      const sub = ensureSubAccount(p, subName);
+      applyEntryTotals(sub, e);
     } else {
-      p.totalOut += e.amount;
+      if (e.type === 'in') {
+        p.directIn += e.amount;
+      } else {
+        p.directOut += e.amount;
+      }
+      p.directNet = r2(p.directOut - p.directIn);
+      p.directItems.push(e);
     }
-    p.net = r2(p.totalOut - p.totalIn);
-    p.count += 1;
-    if (!p.lastDate || e.date > p.lastDate) {
-      p.lastDate = e.date;
-    }
-    p.items.push(e);
+  });
+
+  Object.values(map).forEach(p => {
+    p.subAccounts = Object.values(subMaps[p.key] || {}).sort(
+      (a, b) =>
+        b.count - a.count ||
+        Math.abs(b.net) - Math.abs(a.net) ||
+        a.name.localeCompare(b.name)
+    );
   });
 
   return Object.values(map).sort((a, b) => {
@@ -210,6 +308,7 @@ export function migrateLegacyState(old: any): AppState {
   return {
     entries,
     parties,
+    subAccounts: [],
   };
 }
 
@@ -226,5 +325,6 @@ export function makeDefault(): AppState {
     parties: [
       { name: 'Owner / Myself' },
     ],
+    subAccounts: [],
   };
 }

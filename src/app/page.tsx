@@ -20,12 +20,14 @@ export default function App() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetType, setSheetType] = useState<EntryType>('in');
   const [sheetParty, setSheetParty] = useState<string>('');
+  const [sheetSubAccount, setSheetSubAccount] = useState<string>('');
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
 
-  const openAdd = (type: EntryType = 'in', party = '') => {
+  const openAdd = (type: EntryType = 'in', party = '', subAccount = '') => {
     setEditEntry(null);
     setSheetType(type);
     setSheetParty(party);
+    setSheetSubAccount(subAccount);
     setSheetOpen(true);
   };
 
@@ -33,6 +35,7 @@ export default function App() {
     setEditEntry(entry);
     setSheetType(entry.type);
     setSheetParty(entry.party);
+    setSheetSubAccount(entry.subAccount || '');
     setSheetOpen(true);
   };
 
@@ -89,6 +92,7 @@ export default function App() {
         open={sheetOpen}
         initialType={sheetType}
         initialParty={sheetParty}
+        initialSubAccount={sheetSubAccount}
         editEntry={editEntry}
         onClose={() => setSheetOpen(false)}
       />

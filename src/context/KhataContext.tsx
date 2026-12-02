@@ -8,7 +8,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { AppState, Entry, PartySummary } from '@/lib/types';
+import { AppState, Entry, PartySummary, SubAccountRecord } from '@/lib/types';
 import {
   buildPartiesSummary,
   computeRunningBalances,
@@ -21,14 +21,17 @@ import {
 import {
   deleteEntryFromDb,
   deletePartyFromDb,
+  deleteSubAccountFromDb,
   fetchEntriesFromDb,
   fetchPartiesFromDb,
+  fetchSubAccountsFromDb,
   insertEntryIntoDb,
   isSupabaseConfigured,
   RBOOK_TABLES,
   supabase,
   updateEntryInDb,
   upsertPartyInDb,
+  upsertSubAccountInDb,
 } from '@/lib/supabase';
 
 interface KhataCtx {
@@ -36,6 +39,7 @@ interface KhataCtx {
   isBackendConnected: boolean;
   entries: Entry[];
   parties: PartySummary[];
+  subAccounts: SubAccountRecord[];
   accounts: string[];
   totalBalance: number;
   totalIn: number;
@@ -47,6 +51,8 @@ interface KhataCtx {
   deleteEntry: (id: number) => Promise<void>;
   addParty: (name: string, phone?: string) => Promise<void>;
   deleteParty: (name: string) => Promise<void>;
+  addSubAccount: (party: string, name: string, phone?: string) => Promise<void>;
+  deleteSubAccount: (party: string, name: string) => Promise<void>;
   allPartyNames: string[];
 }
 
@@ -64,9 +70,10 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     async function initializeData() {
       if (isSupabaseConfigured && supabase) {
         try {
-          const [dbEntries, dbParties] = await Promise.all([
+          const [dbEntries, dbParties, dbSubAccounts] = await Promise.all([
             fetchEntriesFromDb(),
             fetchPartiesFromDb(),
+            fetchSubAccountsFromDb(),
           ]);
 
           if (isCancelled) return;
@@ -85,12 +92,20 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
                 await upsertPartyInDb(p.name, p.phone || '');
               }
             }
+            // Migrate sub-accounts
+            for (const sub of local.subAccounts || []) {
+              if (sub.party && sub.name) {
+                await upsertPartyInDb(sub.party);
+                await upsertSubAccountInDb(sub.party, sub.name, sub.phone || '');
+              }
+            }
             // Migrate entries
             for (const e of local.entries) {
               await insertEntryIntoDb({
                 type: e.type,
                 amount: e.amount,
                 party: e.party,
+                subAccount: e.subAccount || '',
                 account: e.account,
                 date: e.date,
                 note: e.note || '',
@@ -98,17 +113,20 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
             }
 
             // Refetch after migration
-            const [syncedEntries, syncedParties] = await Promise.all([
+            const [syncedEntries, syncedParties, syncedSubAccounts] = await Promise.all([
               fetchEntriesFromDb(),
               fetchPartiesFromDb(),
+              fetchSubAccountsFromDb(),
             ]);
 
             if (!isCancelled) {
-              setState({
+              const nextState: AppState = {
                 entries: syncedEntries,
                 parties: syncedParties,
-              });
-              saveState({ entries: syncedEntries, parties: syncedParties });
+                subAccounts: syncedSubAccounts,
+              };
+              setState(nextState);
+              saveState(nextState);
               setIsBackendConnected(true);
               setIsLoaded(true);
             }
@@ -119,12 +137,14 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
             ? dbParties
             : [{ name: 'Owner / Myself' }];
 
-          setState({
+          const nextState: AppState = {
             entries: dbEntries,
             parties: defaultParties,
-          });
+            subAccounts: dbSubAccounts,
+          };
+          setState(nextState);
           // Keep localStorage updated as cache
-          saveState({ entries: dbEntries, parties: defaultParties });
+          saveState(nextState);
           setIsBackendConnected(true);
           setIsLoaded(true);
         } catch (err) {
@@ -167,6 +187,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
               type: row.type,
               amount: Number(row.amount),
               party: row.party,
+              subAccount: (row.sub_account || '').trim(),
               account: row.account || 'Cash',
               date: row.date,
               note: row.note || '',
@@ -190,6 +211,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
                       type: row.type,
                       amount: Number(row.amount),
                       party: row.party,
+                      subAccount: (row.sub_account || '').trim(),
                       account: row.account || 'Cash',
                       date: row.date,
                       note: row.note || '',
@@ -235,6 +257,54 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
           }
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: RBOOK_TABLES.SUB_ACCOUNTS },
+        payload => {
+          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+            const row = payload.new as { party_name?: string; name?: string; phone?: string };
+            if (row?.party_name && row?.name) {
+              const pKey = row.party_name.trim().toLowerCase();
+              const sKey = row.name.trim().toLowerCase();
+              setState(s => {
+                const existing = s.subAccounts || [];
+                const filtered = existing.filter(
+                  sub =>
+                    !(
+                      sub.party.trim().toLowerCase() === pKey &&
+                      sub.name.trim().toLowerCase() === sKey
+                    )
+                );
+                return {
+                  ...s,
+                  subAccounts: [
+                    ...filtered,
+                    {
+                      party: row.party_name!.trim(),
+                      name: row.name!.trim(),
+                      phone: row.phone || '',
+                    },
+                  ],
+                };
+              });
+            }
+          } else if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old as { party_name?: string; name?: string };
+            if (oldRow?.party_name && oldRow?.name) {
+              setState(s => ({
+                ...s,
+                subAccounts: (s.subAccounts || []).filter(
+                  sub =>
+                    !(
+                      sub.party === oldRow.party_name &&
+                      sub.name === oldRow.name
+                    )
+                ),
+              }));
+            }
+          }
+        }
+      )
       .subscribe();
 
     return () => {
@@ -261,9 +331,11 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
 
   // Summary by party / account
   const parties = useMemo(
-    () => buildPartiesSummary(state.entries, state.parties),
-    [state.entries, state.parties]
+    () => buildPartiesSummary(state.entries, state.parties, state.subAccounts || []),
+    [state.entries, state.parties, state.subAccounts]
   );
+
+  const subAccounts = useMemo(() => state.subAccounts || [], [state.subAccounts]);
 
   const allPartyNames = useMemo(() => {
     const set = new Set<string>();
@@ -307,42 +379,74 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     return r2(bIn - bOut);
   }, [state.entries]);
 
+  // Helper to register party + optional sub-account in local state without duplication
+  function registerPartyAndSub(
+    s: AppState,
+    partyName: string,
+    subName = '',
+    phone = ''
+  ): Pick<AppState, 'parties' | 'subAccounts'> {
+    const cleanParty = partyName.trim();
+    const cleanSub = subName.trim();
+    const pKey = cleanParty.toLowerCase();
+
+    const partyExists = s.parties.some(p => p.name.trim().toLowerCase() === pKey);
+    const nextParties =
+      cleanParty && !partyExists
+        ? [...s.parties, { name: cleanParty, phone: cleanSub ? '' : phone.trim() }]
+        : s.parties;
+
+    const currentSubs = s.subAccounts || [];
+    let nextSubs = currentSubs;
+    if (cleanParty && cleanSub) {
+      const sKey = cleanSub.toLowerCase();
+      const subExists = currentSubs.some(
+        sub =>
+          sub.party.trim().toLowerCase() === pKey &&
+          sub.name.trim().toLowerCase() === sKey
+      );
+      if (!subExists) {
+        nextSubs = [
+          ...currentSubs,
+          { party: cleanParty, name: cleanSub, phone: phone.trim() },
+        ];
+      }
+    }
+
+    return { parties: nextParties, subAccounts: nextSubs };
+  }
+
   // Mutations
   const addEntry = useCallback(
     async (entry: Omit<Entry, 'id' | 'runningBalance'>) => {
       const tempId = Date.now();
+      const cleanSub = (entry.subAccount || '').trim();
       const newEntry: Entry = {
         ...entry,
+        subAccount: cleanSub,
         id: tempId,
       };
 
       // 1. Optimistic local state update
-      setState(s => {
-        const partyExists = s.parties.some(
-          p => p.name.trim().toLowerCase() === entry.party.trim().toLowerCase()
-        );
-        const newParties = partyExists
-          ? s.parties
-          : [...s.parties, { name: entry.party.trim() }];
-
-        return {
-          ...s,
-          entries: [...s.entries, newEntry],
-          parties: newParties,
-        };
-      });
+      setState(s => ({
+        ...s,
+        ...registerPartyAndSub(s, entry.party, cleanSub),
+        entries: [...s.entries, newEntry],
+      }));
 
       // 2. Persist to Supabase DB if backend configured
       if (isSupabaseConfigured && supabase) {
         try {
-          const inserted = await insertEntryIntoDb(entry);
+          await upsertPartyInDb(entry.party);
+          if (cleanSub) {
+            await upsertSubAccountInDb(entry.party, cleanSub);
+          }
+          const inserted = await insertEntryIntoDb(newEntry);
           // Replace temp id with real database id
           setState(s => ({
             ...s,
             entries: s.entries.map(e => (e.id === tempId ? inserted : e)),
           }));
-          // Ensure party exists in rbook_parties
-          await upsertPartyInDb(entry.party);
         } catch (err) {
           console.error('Failed to save entry to Supabase:', err);
         }
@@ -356,19 +460,38 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
       id: number,
       updated: Partial<Omit<Entry, 'id' | 'runningBalance'>>
     ) => {
+      const cleanSub =
+        updated.subAccount !== undefined ? updated.subAccount.trim() : undefined;
+      const patch =
+        cleanSub !== undefined ? { ...updated, subAccount: cleanSub } : updated;
+
+      let resolvedParty = updated.party?.trim() || '';
+
       // 1. Optimistic update
-      setState(s => ({
-        ...s,
-        entries: s.entries.map(e => (e.id === id ? { ...e, ...updated } : e)),
-      }));
+      setState(s => {
+        const existing = s.entries.find(e => e.id === id);
+        if (!resolvedParty && existing) {
+          resolvedParty = existing.party;
+        }
+        const partyToUse = resolvedParty;
+        const subToUse = cleanSub ?? existing?.subAccount ?? '';
+        return {
+          ...s,
+          ...(partyToUse ? registerPartyAndSub(s, partyToUse, subToUse) : {}),
+          entries: s.entries.map(e => (e.id === id ? { ...e, ...patch } : e)),
+        };
+      });
 
       // 2. Persist to Supabase DB
       if (isSupabaseConfigured && supabase) {
         try {
-          await updateEntryInDb(id, updated);
-          if (updated.party) {
-            await upsertPartyInDb(updated.party);
+          if (resolvedParty) {
+            await upsertPartyInDb(resolvedParty);
+            if (cleanSub) {
+              await upsertSubAccountInDb(resolvedParty, cleanSub);
+            }
           }
+          await updateEntryInDb(id, patch);
         } catch (err) {
           console.error('Failed to update entry in Supabase:', err);
         }
@@ -403,14 +526,10 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
       if (!trimmed) return;
 
       // 1. Optimistic update
-      setState(s => {
-        const k = trimmed.toLowerCase();
-        if (s.parties.some(p => p.name.trim().toLowerCase() === k)) return s;
-        return {
-          ...s,
-          parties: [...s.parties, { name: trimmed, phone: phone.trim() }],
-        };
-      });
+      setState(s => ({
+        ...s,
+        ...registerPartyAndSub(s, trimmed, '', phone),
+      }));
 
       // 2. Persist to Supabase DB
       if (isSupabaseConfigured && supabase) {
@@ -433,6 +552,9 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         return {
           ...s,
           parties: s.parties.filter(p => p.name.trim().toLowerCase() !== k),
+          subAccounts: (s.subAccounts || []).filter(
+            sub => sub.party.trim().toLowerCase() !== k
+          ),
         };
       });
 
@@ -448,6 +570,64 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const addSubAccount = useCallback(
+    async (party: string, name: string, phone = '') => {
+      const cleanParty = party.trim();
+      const cleanName = name.trim();
+      if (!cleanParty || !cleanName) return;
+
+      // 1. Optimistic update
+      setState(s => ({
+        ...s,
+        ...registerPartyAndSub(s, cleanParty, cleanName, phone),
+      }));
+
+      // 2. Persist to Supabase DB
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await upsertPartyInDb(cleanParty);
+          await upsertSubAccountInDb(cleanParty, cleanName, phone);
+        } catch (err) {
+          console.error('Failed to save sub-account to Supabase:', err);
+        }
+      }
+    },
+    []
+  );
+
+  const deleteSubAccount = useCallback(
+    async (party: string, name: string) => {
+      const cleanParty = party.trim();
+      const cleanName = name.trim();
+      if (!cleanParty || !cleanName) return;
+
+      const pKey = cleanParty.toLowerCase();
+      const sKey = cleanName.toLowerCase();
+
+      // 1. Optimistic update
+      setState(s => ({
+        ...s,
+        subAccounts: (s.subAccounts || []).filter(
+          sub =>
+            !(
+              sub.party.trim().toLowerCase() === pKey &&
+              sub.name.trim().toLowerCase() === sKey
+            )
+        ),
+      }));
+
+      // 2. Persist to Supabase DB
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await deleteSubAccountFromDb(cleanParty, cleanName);
+        } catch (err) {
+          console.error('Failed to delete sub-account from Supabase:', err);
+        }
+      }
+    },
+    []
+  );
+
   return (
     <Ctx.Provider
       value={{
@@ -455,6 +635,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         isBackendConnected,
         entries,
         parties,
+        subAccounts,
         accounts,
         totalBalance,
         totalIn,
@@ -466,6 +647,8 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         deleteEntry,
         addParty,
         deleteParty,
+        addSubAccount,
+        deleteSubAccount,
         allPartyNames,
       }}
     >

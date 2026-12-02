@@ -42,9 +42,15 @@ export default function ReportsView() {
   const tot = tabRows.reduce((s, e) => s + e.amount, 0);
 
   const byParty: Record<string, number> = {};
+  const byPartySubs: Record<string, Record<string, number>> = {};
   tabRows.forEach(e => {
     const name = e.party || 'General';
     byParty[name] = (byParty[name] || 0) + e.amount;
+    if (e.subAccount) {
+      byPartySubs[name] = byPartySubs[name] || {};
+      byPartySubs[name][e.subAccount] =
+        (byPartySubs[name][e.subAccount] || 0) + e.amount;
+    }
   });
   const ent = Object.entries(byParty).sort((a, b) => b[1] - a[1]);
 
@@ -234,34 +240,57 @@ export default function ReportsView() {
           No {k === 'in' ? 'cash in' : 'cash out'} in this period.
         </div>
       ) : (
-        ent.map(([name, val]) => (
-          <Card key={name} style={{ marginTop: 8, padding: '12px 14px' }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 6,
-              }}
-            >
-              <span style={{ fontWeight: 600, fontSize: '.9rem' }}>{name}</span>
-              <b className="num" style={{ color: k === 'in' ? 'var(--green)' : 'var(--red)' }}>
-                {inr(val)}
-              </b>
-            </div>
-            <div style={{ height: 6, borderRadius: 4, background: 'var(--line)', overflow: 'hidden' }}>
+        ent.map(([name, val]) => {
+          const subs = byPartySubs[name]
+            ? Object.entries(byPartySubs[name]).sort((a, b) => b[1] - a[1])
+            : [];
+          return (
+            <Card key={name} style={{ marginTop: 8, padding: '12px 14px' }}>
               <div
                 style={{
-                  height: '100%',
-                  width: `${tot > 0 ? (val / tot) * 100 : 0}%`,
-                  background: k === 'in' ? 'var(--green)' : 'var(--red)',
-                  borderRadius: 4,
-                  transition: 'width .4s ease',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 6,
                 }}
-              />
-            </div>
-          </Card>
-        ))
+              >
+                <span style={{ fontWeight: 600, fontSize: '.9rem' }}>{name}</span>
+                <b className="num" style={{ color: k === 'in' ? 'var(--green)' : 'var(--red)' }}>
+                  {inr(val)}
+                </b>
+              </div>
+              <div style={{ height: 6, borderRadius: 4, background: 'var(--line)', overflow: 'hidden' }}>
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${tot > 0 ? (val / tot) * 100 : 0}%`,
+                    background: k === 'in' ? 'var(--green)' : 'var(--red)',
+                    borderRadius: 4,
+                    transition: 'width .4s ease',
+                  }}
+                />
+              </div>
+              {subs.length > 0 && (
+                <div
+                  style={{
+                    marginTop: 7,
+                    fontSize: '.72rem',
+                    color: 'var(--mute)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '4px 10px',
+                  }}
+                >
+                  {subs.map(([subName, subVal]) => (
+                    <span key={subName}>
+                      {subName}: <b style={{ color: 'var(--ink)' }}>{inr(subVal)}</b>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </Card>
+          );
+        })
       )}
     </div>
   );

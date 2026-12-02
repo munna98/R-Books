@@ -4,6 +4,7 @@ import type { Entry } from './types';
 export interface StatementImageParams {
   periodLabel: string;
   partyFilter: string;
+  subAccountFilter?: string;
   accountFilter: string;
   typeFilter: string;
   openingBalance: number;
@@ -53,6 +54,7 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   const {
     periodLabel,
     partyFilter,
+    subAccountFilter,
     accountFilter,
     typeFilter,
     openingBalance,
@@ -157,6 +159,11 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
 
   const filtersArr: string[] = [];
   if (partyFilter !== 'all') filtersArr.push(`Party: ${partyFilter}`);
+  if (partyFilter !== 'all' && subAccountFilter && subAccountFilter !== 'all') {
+    filtersArr.push(
+      `Sub: ${subAccountFilter === '__direct__' ? 'Direct (Parent)' : subAccountFilter}`
+    );
+  }
   if (accountFilter !== 'all') filtersArr.push(`Account: ${accountFilter}`);
   if (typeFilter !== 'all') filtersArr.push(`Type: ${typeFilter.toUpperCase()}`);
   const filterDesc = filtersArr.length > 0 ? filtersArr.join('  •  ') : 'All Parties  •  All Accounts';
@@ -296,8 +303,9 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
       ctx.font = '600 11px system-ui, -apple-system, sans-serif';
       ctx.fillText(formatDDMMYYYY(entry.date), colDateX, midRowY + 4);
 
-      // 2. Party & Note
-      const partyText = entry.party || 'General / Unnamed';
+      // 2. Party, Sub-Account & Note
+      const baseParty = entry.party || 'General / Unnamed';
+      const partyText = entry.subAccount ? `${baseParty} • ${entry.subAccount}` : baseParty;
       ctx.fillStyle = '#0F172A';
       ctx.font = '600 12px system-ui, -apple-system, sans-serif';
 
