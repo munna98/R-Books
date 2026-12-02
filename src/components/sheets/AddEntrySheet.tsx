@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Banknote, Landmark } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Banknote, Landmark, Plus } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { formatDDMMYYYY, isoDate } from '@/lib/store';
 import { GrabHandle, PrimaryBtn, DangerBtn, Sheet } from '@/components/ui';
@@ -12,12 +12,14 @@ export default function AddEntrySheet({
   open,
   initialType = 'in',
   initialParty = '',
+  initialSubAccount = '',
   editEntry,
   onClose,
 }: {
   open: boolean;
   initialType?: EntryType;
   initialParty?: string;
+  initialSubAccount?: string;
   editEntry?: Entry | null;
   onClose: () => void;
 }) {
@@ -26,6 +28,8 @@ export default function AddEntrySheet({
   const [type, setType] = useState<EntryType>(initialType);
   const [amount, setAmount] = useState('');
   const [party, setParty] = useState(initialParty);
+  const [subAccount, setSubAccount] = useState(initialSubAccount);
+  const [creatingNewSub, setCreatingNewSub] = useState(false);
   const [account, setAccount] = useState<'Cash' | 'Bank'>('Cash');
   const [date, setDate] = useState(isoDate());
   const [note, setNote] = useState('');
@@ -34,10 +38,12 @@ export default function AddEntrySheet({
   useEffect(() => {
     if (open) {
       setConfirmDel(false);
+      setCreatingNewSub(false);
       if (editEntry) {
         setType(editEntry.type);
         setAmount(String(editEntry.amount));
         setParty(editEntry.party);
+        setSubAccount(editEntry.subAccount || '');
         setAccount(editEntry.account === 'Bank' ? 'Bank' : 'Cash');
         setDate(editEntry.date);
         setNote(editEntry.note || '');
@@ -45,12 +51,28 @@ export default function AddEntrySheet({
         setType(initialType);
         setAmount('');
         setParty(initialParty);
+        setSubAccount(initialSubAccount);
         setAccount('Cash');
         setDate(isoDate());
         setNote('');
       }
     }
-  }, [open, initialType, initialParty, editEntry]);
+  }, [open, initialType, initialParty, initialSubAccount, editEntry]);
+
+  const selectedPartySubs = useMemo(() => {
+    const clean = party.trim().toLowerCase();
+    if (!clean) return [];
+    const match = parties.find(p => p.key === clean);
+    return match ? match.subAccounts : [];
+  }, [parties, party]);
+
+  function handlePartyChange(nextParty: string) {
+    if (nextParty.trim().toLowerCase() !== party.trim().toLowerCase()) {
+      setSubAccount('');
+      setCreatingNewSub(false);
+    }
+    setParty(nextParty);
+  }
 
   const numAmount = parseFloat(amount);
   const isValid = numAmount > 0 && party.trim().length > 0;
@@ -58,12 +80,14 @@ export default function AddEntrySheet({
   function handleSave() {
     if (!isValid) return;
     const cleanParty = party.trim();
+    const cleanSub = subAccount.trim();
 
     if (editEntry) {
       updateEntry(editEntry.id, {
         type,
         amount: numAmount,
         party: cleanParty,
+        subAccount: cleanSub,
         account,
         date,
         note: note.trim(),
@@ -73,6 +97,7 @@ export default function AddEntrySheet({
         type,
         amount: numAmount,
         party: cleanParty,
+        subAccount: cleanSub,
         account,
         date,
         note: note.trim(),
@@ -223,11 +248,124 @@ export default function AddEntrySheet({
         </div>
         <PartyCombobox
           value={party}
-          onChange={setParty}
+          onChange={handlePartyChange}
           parties={parties}
           allPartyNames={allPartyNames}
           placeholder="Select or search party..."
         />
+
+        {/* Optional Sub-Account Picker (shown once a Party is chosen) */}
+        {party.trim().length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <div
+              style={{
+                fontSize: '.76rem',
+                fontWeight: 600,
+                color: 'var(--mute)',
+                marginBottom: 6,
+              }}
+            >
+              Sub-Account (Optional)
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubAccount('');
+                  setCreatingNewSub(false);
+                }}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 16,
+                  fontSize: '.76rem',
+                  fontWeight: 600,
+                  background: !subAccount.trim() && !creatingNewSub ? 'var(--accent)' : 'var(--bg)',
+                  color: !subAccount.trim() && !creatingNewSub ? '#ffffff' : 'var(--ink)',
+                  border: `1px solid ${!subAccount.trim() && !creatingNewSub ? 'var(--accent)' : 'var(--line)'}`,
+                  cursor: 'pointer',
+                }}
+              >
+                Direct (Parent)
+              </button>
+
+              {selectedPartySubs.map(sub => {
+                const isActive =
+                  !creatingNewSub &&
+                  subAccount.trim().toLowerCase() === sub.key;
+                return (
+                  <button
+                    key={sub.key}
+                    type="button"
+                    onClick={() => {
+                      setSubAccount(sub.name);
+                      setCreatingNewSub(false);
+                    }}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: 16,
+                      fontSize: '.76rem',
+                      fontWeight: 600,
+                      background: isActive ? 'var(--accent)' : 'var(--bg)',
+                      color: isActive ? '#ffffff' : 'var(--ink)',
+                      border: `1px solid ${isActive ? 'var(--accent)' : 'var(--line)'}`,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {sub.name}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingNewSub(true);
+                  if (selectedPartySubs.some(s => s.key === subAccount.trim().toLowerCase())) {
+                    setSubAccount('');
+                  }
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  padding: '5px 10px',
+                  borderRadius: 16,
+                  fontSize: '.76rem',
+                  fontWeight: 600,
+                  background: creatingNewSub ? 'rgba(30,58,138,0.1)' : 'transparent',
+                  color: 'var(--accent)',
+                  border: '1px dashed var(--accent)',
+                  cursor: 'pointer',
+                }}
+              >
+                <Plus size={12} />
+                <span>New</span>
+              </button>
+            </div>
+
+            {(creatingNewSub ||
+              (subAccount.trim().length > 0 &&
+                !selectedPartySubs.some(s => s.key === subAccount.trim().toLowerCase()))) && (
+              <input
+                value={subAccount}
+                onChange={e => setSubAccount(e.target.value)}
+                placeholder="Type sub-account name (e.g. Site A, Branch 1)"
+                autoFocus={creatingNewSub}
+                style={{
+                  width: '100%',
+                  marginTop: 8,
+                  background: 'var(--bg)',
+                  border: '1.5px solid var(--accent)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '9px 12px',
+                  fontSize: '.86rem',
+                  color: 'var(--ink)',
+                  outline: 0,
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Payment Account: Cash vs Bank */}

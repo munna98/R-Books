@@ -1,24 +1,31 @@
 'use client';
 
 import { useState } from 'react';
-import { User, Phone } from 'lucide-react';
+import { User, Phone, FolderTree } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { GrabHandle, PrimaryBtn, Sheet } from '@/components/ui';
+import PartyCombobox from '@/components/PartyCombobox';
 import { isoDate } from '@/lib/store';
 
 export default function AddPartySheet({
   open,
+  initialParentParty = '',
   onClose,
 }: {
   open: boolean;
+  initialParentParty?: string;
   onClose: () => void;
 }) {
-  const { addParty, addEntry } = useKhata();
+  const { addParty, addSubAccount, addEntry, parties, allPartyNames } = useKhata();
+  const [parentParty, setParentParty] = useState(initialParentParty);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [openingBalance, setOpeningBalance] = useState('');
   const [balanceType, setBalanceType] = useState<'owe_you' | 'you_owe'>('owe_you');
   const [error, setError] = useState(false);
+
+  const cleanParent = parentParty.trim();
+  const isSubMode = cleanParent.length > 0;
 
   function handleSave() {
     const trimmed = name.trim();
@@ -27,20 +34,26 @@ export default function AddPartySheet({
       return;
     }
 
-    addParty(trimmed, phone.trim());
+    if (isSubMode) {
+      addSubAccount(cleanParent, trimmed, phone.trim());
+    } else {
+      addParty(trimmed, phone.trim());
+    }
 
     const openAmt = parseFloat(openingBalance);
     if (openAmt > 0) {
       addEntry({
         type: balanceType === 'owe_you' ? 'out' : 'in',
         amount: openAmt,
-        party: trimmed,
+        party: isSubMode ? cleanParent : trimmed,
+        subAccount: isSubMode ? trimmed : '',
         account: 'Cash',
         date: isoDate(),
         note: 'Opening Balance',
       });
     }
 
+    setParentParty('');
     setName('');
     setPhone('');
     setOpeningBalance('');
@@ -52,13 +65,38 @@ export default function AddPartySheet({
     <Sheet open={open} onClose={onClose}>
       <GrabHandle />
       <h3 style={{ margin: '0 0 16px', fontWeight: 800, fontSize: '1.2rem' }}>
-        Add New Party / Account
+        {isSubMode ? 'Add Sub-Account' : 'Add New Party / Account'}
       </h3>
+
+      {/* Optional Parent Party Selector */}
+      <div style={{ marginBottom: 12 }}>
+        <div
+          style={{
+            fontSize: '.8rem',
+            fontWeight: 600,
+            color: 'var(--mute)',
+            marginBottom: 6,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+          }}
+        >
+          <FolderTree size={13} />
+          <span>Parent Party (Optional — leave blank for main party)</span>
+        </div>
+        <PartyCombobox
+          value={parentParty}
+          onChange={setParentParty}
+          parties={parties}
+          allPartyNames={allPartyNames}
+          placeholder="None (Create as main Party)"
+        />
+      </div>
 
       {/* Name Input */}
       <div style={{ marginBottom: 12 }}>
         <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
-          Party or Business Name *
+          {isSubMode ? 'Sub-Account Name *' : 'Party or Business Name *'}
         </div>
         <div
           style={{
@@ -77,7 +115,11 @@ export default function AddPartySheet({
               setName(e.target.value);
               setError(false);
             }}
-            placeholder="e.g. ABC Enterprises, Sharmaji, Electric Dept"
+            placeholder={
+              isSubMode
+                ? 'e.g. Branch 1, Site A, Advance'
+                : 'e.g. ABC Enterprises, Sharmaji, Electric Dept'
+            }
             style={{
               flex: 1,
               padding: '12px 0',
@@ -91,7 +133,7 @@ export default function AddPartySheet({
         </div>
         {error && (
           <div style={{ fontSize: '.75rem', color: 'var(--red)', marginTop: 4 }}>
-            Party name is required
+            {isSubMode ? 'Sub-account name is required' : 'Party name is required'}
           </div>
         )}
       </div>
@@ -205,7 +247,7 @@ export default function AddPartySheet({
       </div>
 
       <PrimaryBtn onClick={handleSave} disabled={!name.trim()}>
-        Save Party
+        {isSubMode ? 'Save Sub-Account' : 'Save Party'}
       </PrimaryBtn>
     </Sheet>
   );

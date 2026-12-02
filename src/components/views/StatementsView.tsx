@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Download,
   Share2,
@@ -41,6 +41,7 @@ export default function StatementsView({
 
   const [preset, setPreset] = useState<DatePreset>('this_month');
   const [partyFilter, setPartyFilter] = useState<string>('all');
+  const [subAccountFilter, setSubAccountFilter] = useState<string>('all');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
@@ -52,18 +53,31 @@ export default function StatementsView({
   const [isSharing, setIsSharing] = useState(false);
   const [shareSuccess, setShareSuccess] = useState<string | null>(null);
 
+  const selectedPartySummary = useMemo(() => {
+    if (partyFilter === 'all') return undefined;
+    const key = partyFilter.trim().toLowerCase();
+    return parties.find(p => p.key === key);
+  }, [partyFilter, parties]);
+
+  function handlePartyFilterChange(nextParty: string) {
+    setPartyFilter(nextParty);
+    setSubAccountFilter('all');
+  }
+
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (preset !== 'this_month') count++;
     if (partyFilter !== 'all') count++;
+    if (subAccountFilter !== 'all') count++;
     if (accountFilter !== 'all') count++;
     if (typeFilter !== 'all') count++;
     return count;
-  }, [preset, partyFilter, accountFilter, typeFilter]);
+  }, [preset, partyFilter, subAccountFilter, accountFilter, typeFilter]);
 
   function handleResetFilters() {
     setPreset('this_month');
     setPartyFilter('all');
+    setSubAccountFilter('all');
     setAccountFilter('all');
     setTypeFilter('all');
     setCustomStart(currentMonth + '-01');
@@ -108,6 +122,27 @@ export default function StatementsView({
     [entries]
   );
 
+  const matchesPartyAndSub = useCallback(
+    (e: Entry): boolean => {
+      if (
+        partyFilter !== 'all' &&
+        e.party.trim().toLowerCase() !== partyFilter.trim().toLowerCase()
+      ) {
+        return false;
+      }
+      if (partyFilter !== 'all' && subAccountFilter !== 'all') {
+        const sub = (e.subAccount || '').trim();
+        if (subAccountFilter === '__direct__') {
+          if (sub !== '') return false;
+        } else if (sub.toLowerCase() !== subAccountFilter.trim().toLowerCase()) {
+          return false;
+        }
+      }
+      return true;
+    },
+    [partyFilter, subAccountFilter]
+  );
+
   // Calculate opening balance before startDate
   const openingBalance = useMemo(() => {
     if (!startDate) return 0;
@@ -115,11 +150,10 @@ export default function StatementsView({
       .filter(e => {
         if (e.date >= startDate) return false;
         if (accountFilter !== 'all' && e.account !== accountFilter) return false;
-        if (partyFilter !== 'all' && e.party.trim().toLowerCase() !== partyFilter.trim().toLowerCase()) return false;
-        return true;
+        return matchesPartyAndSub(e);
       })
       .reduce((sum, e) => sum + (e.type === 'in' ? e.amount : -e.amount), 0);
-  }, [sortedAll, startDate, accountFilter, partyFilter]);
+  }, [sortedAll, startDate, accountFilter, matchesPartyAndSub]);
 
   // Filter entries in the period
   const periodEntries = useMemo(() => {
@@ -128,10 +162,9 @@ export default function StatementsView({
       if (endDate && e.date > endDate) return false;
       if (accountFilter !== 'all' && e.account !== accountFilter) return false;
       if (typeFilter !== 'all' && e.type !== typeFilter) return false;
-      if (partyFilter !== 'all' && e.party.trim().toLowerCase() !== partyFilter.trim().toLowerCase()) return false;
-      return true;
+      return matchesPartyAndSub(e);
     });
-  }, [sortedAll, startDate, endDate, accountFilter, typeFilter, partyFilter]);
+  }, [sortedAll, startDate, endDate, accountFilter, typeFilter, matchesPartyAndSub]);
 
   const totalIn = useMemo(
     () => periodEntries.filter(e => e.type === 'in').reduce((s, e) => s + e.amount, 0),
@@ -148,10 +181,11 @@ export default function StatementsView({
 
   // Export to CSV
   function handleDownloadCSV() {
-    const headers = ['Date', 'Party / Purpose', 'Account', 'Type', 'Amount (INR)', 'Note'];
+    const headers = ['Date', 'Party / Purpose', 'Sub-Account', 'Account', 'Type', 'Amount (INR)', 'Note'];
     const rows = periodEntries.map(e => [
       formatDDMMYYYY(e.date),
       `"${(e.party || '').replace(/"/g, '""')}"`,
+      `"${(e.subAccount || '').replace(/"/g, '""')}"`,
       e.account,
       e.type === 'in' ? 'Cash IN' : 'Cash OUT',
       e.amount,
@@ -166,9 +200,13 @@ export default function StatementsView({
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
     const partyTag = partyFilter !== 'all' ? `_${partyFilter.replace(/\s+/g, '_')}` : '';
+    const subTag =
+      subAccountFilter !== 'all'
+        ? `_${(subAccountFilter === '__direct__' ? 'Direct' : subAccountFilter).replace(/\s+/g, '_')}`
+        : '';
     const startTag = startDate ? formatDDMMYYYY(startDate) : 'all';
     const endTag = endDate ? formatDDMMYYYY(endDate) : formatDDMMYYYY(today);
-    link.setAttribute('download', `RBook_Statement${partyTag}_${startTag}_to_${endTag}.csv`);
+    link.setAttribute('download', `RBook_Statement${partyTag}${subTag}_${startTag}_to_${endTag}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -182,6 +220,7 @@ export default function StatementsView({
       const res = await shareStatementImage({
         periodLabel: presetLabel,
         partyFilter,
+        subAccountFilter,
         accountFilter,
         typeFilter,
         openingBalance,
@@ -385,7 +424,7 @@ export default function StatementsView({
             <span
               onClick={e => {
                 e.stopPropagation();
-                setPartyFilter('all');
+                handlePartyFilterChange('all');
               }}
               style={{
                 marginLeft: 2,
@@ -399,6 +438,38 @@ export default function StatementsView({
             <ChevronDown size={13} style={{ opacity: 0.6 }} />
           )}
         </div>
+
+        {/* Sub-Account Filter Pill (shown when selected Party has sub-accounts) */}
+        {selectedPartySummary && selectedPartySummary.subAccounts.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setFilterSheetOpen(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '7px 11px',
+              borderRadius: 20,
+              background: subAccountFilter !== 'all' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
+              color: subAccountFilter !== 'all' ? 'var(--accent)' : 'var(--ink)',
+              border: `1.5px solid ${subAccountFilter !== 'all' ? 'var(--accent)' : 'var(--line)'}`,
+              fontSize: '.78rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span>
+              {subAccountFilter === 'all'
+                ? 'All Sub-Accounts'
+                : subAccountFilter === '__direct__'
+                ? 'Direct Only'
+                : subAccountFilter}
+            </span>
+            <ChevronDown size={13} style={{ opacity: 0.6 }} />
+          </button>
+        )}
 
         {/* Account Filter Pill (Tap to cycle: All -> Cash -> Bank -> All) */}
         <button
@@ -625,8 +696,22 @@ export default function StatementsView({
                 }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 600, fontSize: '.9rem' }}>{e.party}</span>
+                    {e.subAccount && (
+                      <span
+                        style={{
+                          fontSize: '.66rem',
+                          fontWeight: 600,
+                          padding: '1px 6px',
+                          borderRadius: 6,
+                          background: 'rgba(30, 58, 138, 0.08)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        {e.subAccount}
+                      </span>
+                    )}
                     <span
                       style={{
                         fontSize: '.66rem',
@@ -839,7 +924,7 @@ export default function StatementsView({
             {partyFilter !== 'all' && (
               <button
                 type="button"
-                onClick={() => setPartyFilter('all')}
+                onClick={() => handlePartyFilterChange('all')}
                 style={{
                   background: 'none',
                   border: 0,
@@ -855,11 +940,61 @@ export default function StatementsView({
           </div>
           <PartyCombobox
             value={partyFilter === 'all' ? '' : partyFilter}
-            onChange={val => setPartyFilter(val.trim() ? val : 'all')}
+            onChange={val => handlePartyFilterChange(val.trim() ? val : 'all')}
             parties={parties}
             allPartyNames={allPartyNames}
             placeholder="Search party or phone (or empty for all)..."
           />
+
+          {/* 2b. Sub-Account Filter Section (shown when selected Party has sub-accounts) */}
+          {selectedPartySummary && selectedPartySummary.subAccounts.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <div
+                style={{
+                  fontSize: '.72rem',
+                  fontWeight: 700,
+                  color: 'var(--mute)',
+                  marginBottom: 6,
+                  textTransform: 'uppercase',
+                  letterSpacing: '.4px',
+                }}
+              >
+                Sub-Account
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {[
+                  { v: 'all', label: 'All (Combined)' },
+                  { v: '__direct__', label: 'Direct Only' },
+                  ...selectedPartySummary.subAccounts.map(sub => ({
+                    v: sub.name,
+                    label: sub.name,
+                  })),
+                ].map(opt => {
+                  const isActive =
+                    subAccountFilter.toLowerCase() === opt.v.toLowerCase();
+                  return (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => setSubAccountFilter(opt.v)}
+                      style={{
+                        padding: '6px 11px',
+                        borderRadius: 16,
+                        fontSize: '.78rem',
+                        fontWeight: 600,
+                        background: isActive ? 'var(--accent)' : 'var(--bg)',
+                        color: isActive ? '#ffffff' : 'var(--ink)',
+                        border: `1.5px solid ${isActive ? 'var(--accent)' : 'var(--line)'}`,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 3. Account Filter Section */}

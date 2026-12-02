@@ -16,7 +16,7 @@ export default function HomeView({
   openAdd,
   openEdit,
 }: {
-  openAdd: (type: EntryType, party?: string) => void;
+  openAdd: (type: EntryType, party?: string, subAccount?: string) => void;
   openEdit: (entry: Entry) => void;
 }) {
   const {
@@ -37,6 +37,7 @@ export default function HomeView({
         const q = search.toLowerCase();
         return (
           e.party.toLowerCase().includes(q) ||
+          (e.subAccount && e.subAccount.toLowerCase().includes(q)) ||
           (e.note && e.note.toLowerCase().includes(q))
         );
       }
@@ -236,8 +237,22 @@ export default function HomeView({
                         }}
                       >
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span style={{ fontWeight: 600, fontSize: '.92rem' }}>{e.party}</span>
+                            {e.subAccount && (
+                              <span
+                                style={{
+                                  fontSize: '.68rem',
+                                  fontWeight: 600,
+                                  padding: '1px 6px',
+                                  borderRadius: 8,
+                                  background: 'rgba(30, 58, 138, 0.08)',
+                                  color: 'var(--accent)',
+                                }}
+                              >
+                                {e.subAccount}
+                              </span>
+                            )}
                             <span
                               style={{
                                 fontSize: '.68rem',
