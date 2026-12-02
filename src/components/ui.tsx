@@ -373,6 +373,7 @@ export function Sheet({
       />
       {/* Sheet */}
       <div
+        aria-hidden={!open}
         style={{
           position: 'fixed',
           left: 0,
@@ -389,7 +390,9 @@ export function Sheet({
           overflowY: 'auto',
           overscrollBehavior: 'contain',
           transform: open ? 'translateY(0)' : 'translateY(105%)',
-          transition: 'transform .3s cubic-bezier(.2,.8,.2,1)',
+          visibility: open ? 'visible' : 'hidden',
+          pointerEvents: open ? 'auto' : 'none',
+          transition: 'transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s ease',
           boxShadow: 'var(--shadow-lg)',
         }}
       >

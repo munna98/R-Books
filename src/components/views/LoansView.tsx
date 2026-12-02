@@ -11,13 +11,11 @@ import {
   Search,
   Copy,
   CheckCheck,
-  ArrowDownLeft,
-  ArrowUpRight,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { inr, r2 } from '@/lib/store';
+import { formatDDMMYYYY, inr, r2 } from '@/lib/store';
 import { Card, ListRow } from '@/components/ui';
 import AddPartySheet from '@/components/sheets/AddPartySheet';
 import type { Entry, EntryType, PartySummary } from '@/lib/types';
@@ -111,7 +109,7 @@ export default function LoansView({
       >
         <div>
           <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>
-            You&apos;ll get (Market)
+            You&apos;ll get
           </div>
           <div
             className="num"
@@ -123,7 +121,7 @@ export default function LoansView({
         <div style={{ width: 1, background: 'var(--line)' }} />
         <div>
           <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>
-            You owe (Market)
+            You owe
           </div>
           <div
             className="num"
@@ -133,55 +131,6 @@ export default function LoansView({
           </div>
         </div>
       </Card>
-
-      {/* Quick Add Buttons */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 14 }}>
-        <button
-          onClick={() => openAdd('out')}
-          style={{
-            flex: 1,
-            padding: '12px',
-            borderRadius: 'var(--radius-md)',
-            fontWeight: 700,
-            background: 'var(--card)',
-            color: 'var(--red)',
-            boxShadow: 'var(--shadow-sm)',
-            fontSize: '.9rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            border: 0,
-            cursor: 'pointer',
-          }}
-        >
-          <ArrowUpRight size={18} strokeWidth={2.6} />
-          <span>You Paid / Gave</span>
-        </button>
-
-        <button
-          onClick={() => openAdd('in')}
-          style={{
-            flex: 1,
-            padding: '12px',
-            borderRadius: 'var(--radius-md)',
-            fontWeight: 700,
-            background: 'var(--card)',
-            color: 'var(--green)',
-            boxShadow: 'var(--shadow-sm)',
-            fontSize: '.9rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            border: 0,
-            cursor: 'pointer',
-          }}
-        >
-          <ArrowDownLeft size={18} strokeWidth={2.6} />
-          <span>You Received / Got</span>
-        </button>
-      </div>
 
       {/* Search Input */}
       {parties.length > 3 && (
@@ -562,7 +511,7 @@ function PartyDetails({
             cursor: 'pointer',
           }}
         >
-          {isOwner ? '- Take Money from Biz' : '+ You Paid / Gave'}
+          {isOwner ? '- Take Money from Biz' : 'Pay'}
         </button>
         <button
           onClick={() => openAdd('in', p.name)}
@@ -578,7 +527,7 @@ function PartyDetails({
             cursor: 'pointer',
           }}
         >
-          {isOwner ? '+ Put Money into Biz' : '+ You Received / Got'}
+          {isOwner ? '+ Put Money into Biz' : 'Receive'}
         </button>
       </div>
 
@@ -636,7 +585,7 @@ function PartyDetails({
                 </span>
               </div>
               <div style={{ color: 'var(--mute)', fontSize: '.76rem', marginTop: 2 }}>
-                {e.date}
+                {formatDDMMYYYY(e.date)}
                 {e.note ? ` · ${e.note}` : ''}
               </div>
             </div>

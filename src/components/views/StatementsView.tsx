@@ -11,10 +11,17 @@ import {
   Printer,
   Copy,
   ReceiptText,
+  SlidersHorizontal,
+  X,
+  RotateCcw,
+  ChevronDown,
+  User,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { inr, isoDate, r2 } from '@/lib/store';
-import { Card, Seg } from '@/components/ui';
+import { formatDDMMYYYY, inr, isoDate, r2 } from '@/lib/store';
+import { shareStatementImage } from '@/lib/statementImage';
+import { Card, Seg, Sheet, GrabHandle, PrimaryBtn } from '@/components/ui';
+import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry, EntryType } from '@/lib/types';
 
 type DatePreset = 'this_month' | 'last_month' | 'this_year' | 'all' | 'custom';
@@ -26,7 +33,7 @@ export default function StatementsView({
 }: {
   openEdit: (entry: Entry) => void;
 }) {
-  const { entries, allPartyNames } = useKhata();
+  const { entries, allPartyNames, parties } = useKhata();
 
   const today = isoDate();
   const currentYear = today.slice(0, 4);
@@ -36,12 +43,40 @@ export default function StatementsView({
   const [partyFilter, setPartyFilter] = useState<string>('all');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
   // Custom date range state
   const [customStart, setCustomStart] = useState(currentMonth + '-01');
   const [customEnd, setCustomEnd] = useState(today);
 
-  const [copied, setCopied] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareSuccess, setShareSuccess] = useState<string | null>(null);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (preset !== 'this_month') count++;
+    if (partyFilter !== 'all') count++;
+    if (accountFilter !== 'all') count++;
+    if (typeFilter !== 'all') count++;
+    return count;
+  }, [preset, partyFilter, accountFilter, typeFilter]);
+
+  function handleResetFilters() {
+    setPreset('this_month');
+    setPartyFilter('all');
+    setAccountFilter('all');
+    setTypeFilter('all');
+    setCustomStart(currentMonth + '-01');
+    setCustomEnd(today);
+  }
+
+  const presetLabel = useMemo(() => {
+    if (preset === 'this_month') return 'This Month';
+    if (preset === 'last_month') return 'Last Month';
+    if (preset === 'this_year') return 'This Year';
+    if (preset === 'all') return 'All Time';
+    return `${formatDDMMYYYY(customStart)} - ${formatDDMMYYYY(customEnd)}`;
+  }, [preset, customStart, customEnd]);
 
   // Compute effective start and end dates
   const { startDate, endDate } = useMemo(() => {
@@ -115,7 +150,7 @@ export default function StatementsView({
   function handleDownloadCSV() {
     const headers = ['Date', 'Party / Purpose', 'Account', 'Type', 'Amount (INR)', 'Note'];
     const rows = periodEntries.map(e => [
-      e.date,
+      formatDDMMYYYY(e.date),
       `"${(e.party || '').replace(/"/g, '""')}"`,
       e.account,
       e.type === 'in' ? 'Cash IN' : 'Cash OUT',
@@ -131,43 +166,40 @@ export default function StatementsView({
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
     const partyTag = partyFilter !== 'all' ? `_${partyFilter.replace(/\s+/g, '_')}` : '';
-    link.setAttribute('download', `RBook_Statement${partyTag}_${startDate || 'all'}_to_${endDate || today}.csv`);
+    const startTag = startDate ? formatDDMMYYYY(startDate) : 'all';
+    const endTag = endDate ? formatDDMMYYYY(endDate) : formatDDMMYYYY(today);
+    link.setAttribute('download', `RBook_Statement${partyTag}_${startTag}_to_${endTag}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   }
 
-  // Copy text statement for WhatsApp
-  function handleCopyText() {
-    const periodLabel =
-      preset === 'this_month'
-        ? 'This Month'
-        : preset === 'last_month'
-        ? 'Last Month'
-        : preset === 'this_year'
-        ? 'This Year'
-        : preset === 'all'
-        ? 'All Time'
-        : `${startDate} to ${endDate}`;
+  // Share statement as an image directly to WhatsApp / Native Share sheet
+  async function handleShareImage() {
+    if (isSharing) return;
+    setIsSharing(true);
+    try {
+      const res = await shareStatementImage({
+        periodLabel: presetLabel,
+        partyFilter,
+        accountFilter,
+        typeFilter,
+        openingBalance,
+        totalIn,
+        totalOut,
+        netPeriod,
+        closingBalance,
+        periodEntries,
+      });
 
-    const partyLine = partyFilter !== 'all' ? `*Party:* ${partyFilter}\n` : '';
-    const text =
-      `*R Book Financial Statement*\n` +
-      `---------------------------\n` +
-      `*Period:* ${periodLabel}\n` +
-      partyLine +
-      `*Account:* ${accountFilter === 'all' ? 'All (Cash + Bank)' : accountFilter}\n` +
-      `*Opening Balance:* ${openingBalance < 0 ? '-' : ''}${inr(openingBalance)}\n` +
-      `*Total Cash IN (+):* ${inr(totalIn)}\n` +
-      `*Total Cash OUT (-):* ${inr(totalOut)}\n` +
-      `*Net Cashflow:* ${netPeriod < 0 ? '-' : '+'}${inr(netPeriod)}\n` +
-      `*Closing Balance:* ${closingBalance < 0 ? '-' : ''}${inr(closingBalance)}\n` +
-      `*Total Transactions:* ${periodEntries.length}`;
-
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (res.success) {
+        setShareSuccess(res.method === 'share' ? 'Shared' : 'Saved');
+        setTimeout(() => setShareSuccess(null), 2500);
+      }
+    } catch (err) {
+      console.error('Error sharing statement image:', err);
+    } finally {
+      setIsSharing(false);
     }
   }
 
@@ -184,33 +216,43 @@ export default function StatementsView({
       >
         <div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0 }}>Statements</h2>
-          <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginTop: 2 }}>
-            Account Ledger & Passbook Statement
-          </div>
         </div>
 
         {/* Share & Download buttons */}
         <div style={{ display: 'flex', gap: 6 }}>
           <button
-            onClick={handleCopyText}
-            title="Share Statement"
+            onClick={handleShareImage}
+            disabled={isSharing}
+            title="Share Statement Image to WhatsApp"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 4,
-              padding: '7px 10px',
+              gap: 5,
+              padding: '7px 11px',
               borderRadius: 10,
-              background: 'var(--card)',
-              border: '1px solid var(--line)',
-              color: copied ? 'var(--green)' : 'var(--ink)',
+              background: shareSuccess ? 'rgba(34,197,94,0.1)' : 'var(--card)',
+              border: `1px solid ${shareSuccess ? 'var(--green)' : 'var(--line)'}`,
+              color: shareSuccess ? 'var(--green)' : 'var(--ink)',
               fontSize: '.75rem',
               fontWeight: 600,
-              cursor: 'pointer',
+              cursor: isSharing ? 'wait' : 'pointer',
               boxShadow: 'var(--shadow-sm)',
+              opacity: isSharing ? 0.7 : 1,
             }}
           >
-            {copied ? <CheckCheck size={14} /> : <Copy size={14} />}
-            <span>{copied ? 'Copied' : 'Share'}</span>
+            {isSharing ? (
+              <span>Creating...</span>
+            ) : shareSuccess ? (
+              <>
+                <Check size={14} color="var(--green)" />
+                <span>{shareSuccess}</span>
+              </>
+            ) : (
+              <>
+                <Share2 size={14} color="var(--accent)" />
+                <span>Share Image</span>
+              </>
+            )}
           </button>
 
           <button
@@ -237,122 +279,245 @@ export default function StatementsView({
         </div>
       </div>
 
-      {/* Date Range Preset Selector */}
-      <div style={{ marginBottom: 10 }}>
-        <Seg
-          value={preset}
-          onChange={setPreset}
-          options={[
-            { v: 'this_month', label: 'This Month' },
-            { v: 'last_month', label: 'Last Month' },
-            { v: 'this_year', label: 'Year' },
-            { v: 'all', label: 'All Time' },
-            { v: 'custom', label: 'Custom' },
-          ]}
-        />
-      </div>
+      {/* Mobile-Friendly Quick Filter Chips Bar */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          overflowX: 'auto',
+          paddingBottom: 4,
+          marginBottom: 12,
+          scrollbarWidth: 'none',
+          msOverflowStyle: 'none',
+          WebkitOverflowScrolling: 'touch',
+        }}
+      >
+        {/* Main Filter Button */}
+        <button
+          type="button"
+          onClick={() => setFilterSheetOpen(true)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '7px 11px',
+            borderRadius: 20,
+            background: activeFilterCount > 0 ? 'var(--accent)' : 'var(--card)',
+            color: activeFilterCount > 0 ? '#ffffff' : 'var(--ink)',
+            border: `1.5px solid ${activeFilterCount > 0 ? 'var(--accent)' : 'var(--line)'}`,
+            fontSize: '.78rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            flexShrink: 0,
+            boxShadow: activeFilterCount > 0 ? '0 2px 8px rgba(30,58,138,0.25)' : 'none',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <SlidersHorizontal size={13} />
+          <span>Filters</span>
+          {activeFilterCount > 0 && (
+            <span
+              style={{
+                background: '#ffffff',
+                color: 'var(--accent)',
+                borderRadius: '50%',
+                width: 17,
+                height: 17,
+                fontSize: '.68rem',
+                display: 'grid',
+                placeItems: 'center',
+                fontWeight: 800,
+              }}
+            >
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
 
-      {/* Custom Date Picker (if Custom is chosen) */}
-      {preset === 'custom' && (
-        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '.7rem', color: 'var(--mute)', marginBottom: 2 }}>From Date</div>
-            <input
-              type="date"
-              value={customStart}
-              onChange={e => setCustomStart(e.target.value)}
-              style={{
-                width: '100%',
-                background: 'var(--card)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                padding: '8px 10px',
-                fontSize: '.85rem',
-                color: 'var(--ink)',
+        {/* Date Filter Pill */}
+        <button
+          type="button"
+          onClick={() => setFilterSheetOpen(true)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '7px 11px',
+            borderRadius: 20,
+            background: preset !== 'this_month' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
+            color: preset !== 'this_month' ? 'var(--accent)' : 'var(--ink)',
+            border: `1.5px solid ${preset !== 'this_month' ? 'var(--accent)' : 'var(--line)'}`,
+            fontSize: '.78rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <Calendar size={13} />
+          <span>{presetLabel}</span>
+          <ChevronDown size={13} style={{ opacity: 0.6 }} />
+        </button>
+
+        {/* Party Filter Pill */}
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            padding: '7px 11px',
+            borderRadius: 20,
+            background: partyFilter !== 'all' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
+            color: partyFilter !== 'all' ? 'var(--accent)' : 'var(--ink)',
+            border: `1.5px solid ${partyFilter !== 'all' ? 'var(--accent)' : 'var(--line)'}`,
+            fontSize: '.78rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
+          }}
+          onClick={() => setFilterSheetOpen(true)}
+        >
+          <User size={13} />
+          <span>{partyFilter === 'all' ? 'All Parties' : partyFilter}</span>
+          {partyFilter !== 'all' ? (
+            <span
+              onClick={e => {
+                e.stopPropagation();
+                setPartyFilter('all');
               }}
-            />
-          </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '.7rem', color: 'var(--mute)', marginBottom: 2 }}>To Date</div>
-            <input
-              type="date"
-              value={customEnd}
-              onChange={e => setCustomEnd(e.target.value)}
               style={{
-                width: '100%',
-                background: 'var(--card)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                padding: '8px 10px',
-                fontSize: '.85rem',
-                color: 'var(--ink)',
+                marginLeft: 2,
+                display: 'inline-flex',
+                alignItems: 'center',
               }}
-            />
-          </div>
+            >
+              <X size={13} />
+            </span>
+          ) : (
+            <ChevronDown size={13} style={{ opacity: 0.6 }} />
+          )}
         </div>
-      )}
 
-      {/* Filters: Party, Account & Type */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: 6, marginBottom: 12 }}>
-        <select
-          value={partyFilter}
-          onChange={e => setPartyFilter(e.target.value)}
+        {/* Account Filter Pill (Tap to cycle: All -> Cash -> Bank -> All) */}
+        <button
+          type="button"
+          onClick={() => {
+            setAccountFilter(curr =>
+              curr === 'all' ? 'Cash' : curr === 'Cash' ? 'Bank' : 'all'
+            );
+          }}
           style={{
-            background: 'var(--card)',
-            border: '1px solid var(--line)',
-            borderRadius: 10,
-            padding: '8px 8px',
-            fontSize: '.8rem',
-            color: 'var(--ink)',
-            outline: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '7px 11px',
+            borderRadius: 20,
+            background: accountFilter !== 'all' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
+            color: accountFilter !== 'all' ? 'var(--accent)' : 'var(--ink)',
+            border: `1.5px solid ${accountFilter !== 'all' ? 'var(--accent)' : 'var(--line)'}`,
+            fontSize: '.78rem',
             fontWeight: 600,
+            cursor: 'pointer',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
           }}
         >
-          <option value="all">All Parties</option>
-          {allPartyNames.map(name => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+          <span>
+            {accountFilter === 'all'
+              ? 'All Accounts'
+              : accountFilter === 'Cash'
+              ? '💵 Cash'
+              : '🏦 Bank'}
+          </span>
+        </button>
 
-        <select
-          value={accountFilter}
-          onChange={e => setAccountFilter(e.target.value as AccountFilter)}
+        {/* Type Filter Pill (Tap to cycle: All -> IN -> OUT -> All) */}
+        <button
+          type="button"
+          onClick={() => {
+            setTypeFilter(curr =>
+              curr === 'all' ? 'in' : curr === 'in' ? 'out' : 'all'
+            );
+          }}
           style={{
-            background: 'var(--card)',
-            border: '1px solid var(--line)',
-            borderRadius: 10,
-            padding: '8px 8px',
-            fontSize: '.8rem',
-            color: 'var(--ink)',
-            outline: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '7px 11px',
+            borderRadius: 20,
+            background:
+              typeFilter === 'in'
+                ? 'rgba(34,197,94,0.1)'
+                : typeFilter === 'out'
+                ? 'rgba(239,68,68,0.1)'
+                : 'var(--card)',
+            color:
+              typeFilter === 'in'
+                ? 'var(--green)'
+                : typeFilter === 'out'
+                ? 'var(--red)'
+                : 'var(--ink)',
+            border: `1.5px solid ${
+              typeFilter === 'in'
+                ? 'var(--green)'
+                : typeFilter === 'out'
+                ? 'var(--red)'
+                : 'var(--line)'
+            }`,
+            fontSize: '.78rem',
             fontWeight: 600,
+            cursor: 'pointer',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
           }}
         >
-          <option value="all">All Accounts</option>
-          <option value="Cash">Cash Only</option>
-          <option value="Bank">Bank Only</option>
-        </select>
+          {typeFilter !== 'all' && (
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: typeFilter === 'in' ? 'var(--green)' : 'var(--red)',
+                display: 'inline-block',
+              }}
+            />
+          )}
+          <span>
+            {typeFilter === 'all'
+              ? 'All Types'
+              : typeFilter === 'in'
+              ? 'Cash IN'
+              : 'Cash OUT'}
+          </span>
+        </button>
 
-        <select
-          value={typeFilter}
-          onChange={e => setTypeFilter(e.target.value as TypeFilter)}
-          style={{
-            background: 'var(--card)',
-            border: '1px solid var(--line)',
-            borderRadius: 10,
-            padding: '8px 8px',
-            fontSize: '.8rem',
-            color: 'var(--ink)',
-            outline: 0,
-            fontWeight: 600,
-          }}
-        >
-          <option value="all">IN & OUT</option>
-          <option value="in">Cash IN (+)</option>
-          <option value="out">Cash OUT (-)</option>
-        </select>
+        {/* Reset Filter Button */}
+        {activeFilterCount > 0 && (
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '7px 10px',
+              borderRadius: 20,
+              background: 'transparent',
+              color: 'var(--red)',
+              border: '1px solid rgba(239,68,68,0.3)',
+              fontSize: '.75rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <RotateCcw size={12} />
+            <span>Reset</span>
+          </button>
+        )}
       </div>
 
       {/* Statement Summary Card */}
@@ -485,7 +650,7 @@ export default function StatementsView({
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {e.date}
+                    {formatDDMMYYYY(e.date)}
                     {e.note ? ` · ${e.note}` : ''}
                   </div>
                 </div>
@@ -512,6 +677,312 @@ export default function StatementsView({
           })}
         </Card>
       )}
+
+      {/* Comprehensive Mobile Filter Bottom Sheet */}
+      <Sheet open={filterSheetOpen} onClose={() => setFilterSheetOpen(false)}>
+        <GrabHandle />
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 16,
+            paddingBottom: 10,
+            borderBottom: '1px solid var(--line)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <SlidersHorizontal size={18} color="var(--accent)" />
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>Statement Filters</h3>
+          </div>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              style={{
+                background: 'none',
+                border: 0,
+                color: 'var(--red)',
+                fontSize: '.82rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <RotateCcw size={13} />
+              <span>Reset All</span>
+            </button>
+          )}
+        </div>
+
+        {/* 1. Date Range Section */}
+        <div style={{ marginBottom: 16 }}>
+          <div
+            style={{
+              fontSize: '.78rem',
+              fontWeight: 700,
+              color: 'var(--mute)',
+              marginBottom: 8,
+              textTransform: 'uppercase',
+              letterSpacing: '.4px',
+            }}
+          >
+            Date Range
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
+            {[
+              { v: 'this_month', label: 'This Month' },
+              { v: 'last_month', label: 'Last Month' },
+              { v: 'this_year', label: 'This Year' },
+              { v: 'all', label: 'All Time' },
+              { v: 'custom', label: 'Custom' },
+            ].map(opt => (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => setPreset(opt.v as DatePreset)}
+                style={{
+                  padding: '9px 4px',
+                  borderRadius: 10,
+                  fontSize: '.8rem',
+                  fontWeight: 600,
+                  textAlign: 'center',
+                  background: preset === opt.v ? 'var(--accent)' : 'var(--bg)',
+                  color: preset === opt.v ? '#ffffff' : 'var(--ink)',
+                  border: `1.5px solid ${preset === opt.v ? 'var(--accent)' : 'var(--line)'}`,
+                  cursor: 'pointer',
+                  transition: 'all .15s',
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {preset === 'custom' && (
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                marginTop: 8,
+                background: 'var(--bg)',
+                padding: '10px 12px',
+                borderRadius: 12,
+                border: '1px solid var(--line)',
+              }}
+            >
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: '.72rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 4 }}>
+                  From
+                </div>
+                <input
+                  type="date"
+                  value={customStart}
+                  onChange={e => setCustomStart(e.target.value)}
+                  style={{
+                    width: '100%',
+                    background: 'var(--card)',
+                    border: '1.5px solid var(--line)',
+                    borderRadius: 10,
+                    padding: '8px 10px',
+                    fontSize: '.85rem',
+                    color: 'var(--ink)',
+                  }}
+                />
+              </div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: '.72rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 4 }}>
+                  To
+                </div>
+                <input
+                  type="date"
+                  value={customEnd}
+                  onChange={e => setCustomEnd(e.target.value)}
+                  style={{
+                    width: '100%',
+                    background: 'var(--card)',
+                    border: '1.5px solid var(--line)',
+                    borderRadius: 10,
+                    padding: '8px 10px',
+                    fontSize: '.85rem',
+                    color: 'var(--ink)',
+                  }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 2. Party Filter Section with Searchable Combobox */}
+        <div style={{ marginBottom: 16 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 8,
+            }}
+          >
+            <div
+              style={{
+                fontSize: '.78rem',
+                fontWeight: 700,
+                color: 'var(--mute)',
+                textTransform: 'uppercase',
+                letterSpacing: '.4px',
+              }}
+            >
+              Party / Entity
+            </div>
+            {partyFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setPartyFilter('all')}
+                style={{
+                  background: 'none',
+                  border: 0,
+                  color: 'var(--accent)',
+                  fontSize: '.75rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Clear (Show All)
+              </button>
+            )}
+          </div>
+          <PartyCombobox
+            value={partyFilter === 'all' ? '' : partyFilter}
+            onChange={val => setPartyFilter(val.trim() ? val : 'all')}
+            parties={parties}
+            allPartyNames={allPartyNames}
+            placeholder="Search party or phone (or empty for all)..."
+          />
+        </div>
+
+        {/* 3. Account Filter Section */}
+        <div style={{ marginBottom: 16 }}>
+          <div
+            style={{
+              fontSize: '.78rem',
+              fontWeight: 700,
+              color: 'var(--mute)',
+              marginBottom: 8,
+              textTransform: 'uppercase',
+              letterSpacing: '.4px',
+            }}
+          >
+            Payment Account
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            {[
+              { v: 'all', label: 'All Accounts' },
+              { v: 'Cash', label: '💵 Cash Only' },
+              { v: 'Bank', label: '🏦 Bank Only' },
+            ].map(opt => (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => setAccountFilter(opt.v as AccountFilter)}
+                style={{
+                  padding: '10px 4px',
+                  borderRadius: 12,
+                  fontSize: '.82rem',
+                  fontWeight: 600,
+                  textAlign: 'center',
+                  background: accountFilter === opt.v ? 'var(--accent)' : 'var(--bg)',
+                  color: accountFilter === opt.v ? '#ffffff' : 'var(--ink)',
+                  border: `1.5px solid ${accountFilter === opt.v ? 'var(--accent)' : 'var(--line)'}`,
+                  cursor: 'pointer',
+                  transition: 'all .15s',
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 4. Type Filter Section */}
+        <div style={{ marginBottom: 20 }}>
+          <div
+            style={{
+              fontSize: '.78rem',
+              fontWeight: 700,
+              color: 'var(--mute)',
+              marginBottom: 8,
+              textTransform: 'uppercase',
+              letterSpacing: '.4px',
+            }}
+          >
+            Transaction Type
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            {[
+              { v: 'all', label: 'All Types', dot: null },
+              { v: 'in', label: 'Cash IN', dot: 'var(--green)' },
+              { v: 'out', label: 'Cash OUT', dot: 'var(--red)' },
+            ].map(opt => (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => setTypeFilter(opt.v as TypeFilter)}
+                style={{
+                  padding: '10px 4px',
+                  borderRadius: 12,
+                  fontSize: '.82rem',
+                  fontWeight: 600,
+                  textAlign: 'center',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  background:
+                    typeFilter === opt.v
+                      ? opt.v === 'in'
+                        ? 'var(--green)'
+                        : opt.v === 'out'
+                        ? 'var(--red)'
+                        : 'var(--accent)'
+                      : 'var(--bg)',
+                  color: typeFilter === opt.v ? '#ffffff' : 'var(--ink)',
+                  border: `1.5px solid ${
+                    typeFilter === opt.v
+                      ? opt.v === 'in'
+                        ? 'var(--green)'
+                        : opt.v === 'out'
+                        ? 'var(--red)'
+                        : 'var(--accent)'
+                      : 'var(--line)'
+                  }`,
+                  cursor: 'pointer',
+                  transition: 'all .15s',
+                }}
+              >
+                {opt.dot && (
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      background: typeFilter === opt.v ? '#ffffff' : opt.dot,
+                      display: 'inline-block',
+                    }}
+                  />
+                )}
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Apply Action Button */}
+        <PrimaryBtn onClick={() => setFilterSheetOpen(false)}>
+          Show {periodEntries.length} {periodEntries.length === 1 ? 'Entry' : 'Entries'}
+        </PrimaryBtn>
+      </Sheet>
     </div>
   );
 }

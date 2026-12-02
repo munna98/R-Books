@@ -19,6 +19,36 @@ export function isoDate(d = new Date()): string {
     .slice(0, 10);
 }
 
+/**
+ * Format date string (YYYY-MM-DD or Date object) into DD-MM-YYYY format across the app.
+ * e.g. "2026-11-30" -> "30-11-2026"
+ */
+export function formatDDMMYYYY(d?: string | Date | null): string {
+  if (!d) return '';
+  if (typeof d === 'string') {
+    const trimmed = d.trim();
+    const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) {
+      return `${match[3]}-${match[2]}-${match[1]}`;
+    }
+    if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+      return trimmed;
+    }
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime())) {
+      const day = String(parsed.getDate()).padStart(2, '0');
+      const month = String(parsed.getMonth() + 1).padStart(2, '0');
+      const year = parsed.getFullYear();
+      return `${day}-${month}-${year}`;
+    }
+    return trimmed;
+  }
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
+}
+
 export function inr(n: number): string {
   return '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
