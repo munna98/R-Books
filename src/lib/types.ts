@@ -4,7 +4,7 @@ export interface Entry {
   id: number;
   type: EntryType;
   amount: number;
-  party: string;       // Name / Reason (e.g. "Owner / Myself", "Sharmaji", "Tea", "Sales")
+  party: string;       // Name / Reason (e.g. "Owner / Myself", "Shakeer", "Tea", "Sales")
   subAccount?: string; // Optional sub-account name under party ('' = direct parent entry)
   account: string;     // 'Cash' | 'Bank'
   date: string;        // ISO date YYYY-MM-DD

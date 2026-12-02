@@ -410,7 +410,7 @@ export default function AddPartySheet({
             placeholder={
               isSubMode
                 ? 'e.g. Branch 1, Site A, Advance'
-                : 'e.g. ABC Enterprises, Sharmaji, Electric Dept'
+                : 'e.g. ABC Enterprises, Shakeer, Electric Dept'
             }
             style={{
               flex: 1,
