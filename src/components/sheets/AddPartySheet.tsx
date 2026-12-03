@@ -6,7 +6,6 @@ import {
   ChevronDown,
   FolderKanban,
   Phone,
-  Plus,
   Search,
   User,
 } from 'lucide-react';
@@ -356,30 +355,6 @@ function AddPartySheetForm({
                   );
                 })
               )}
-
-              <button
-                type="button"
-                onClick={() => handleModeChange('category')}
-                style={{
-                  width: '100%',
-                  marginTop: 4,
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  border: '1px dashed var(--accent)',
-                  background: 'rgba(30, 58, 138, 0.04)',
-                  color: 'var(--accent)',
-                  fontWeight: 700,
-                  fontSize: '.82rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  cursor: 'pointer',
-                }}
-              >
-                <Plus size={14} />
-                <span>Create a New Category Instead</span>
-              </button>
             </div>
           )}
         </div>
@@ -433,24 +408,6 @@ function AddPartySheetForm({
           </div>
         )}
       </div>
-
-      {/* Note on Category Mode */}
-      {!isPartyMode && (
-        <div
-          style={{
-            marginBottom: 16,
-            padding: '10px 12px',
-            borderRadius: 10,
-            background: 'rgba(30, 58, 138, 0.05)',
-            border: '1px solid rgba(30, 58, 138, 0.14)',
-            fontSize: '.78rem',
-            color: 'var(--mute)',
-            lineHeight: 1.4,
-          }}
-        >
-          Categories group your parties (e.g. <b>Suppliers</b>, <b>Customers</b>, <b>Staff</b>). All cash entries are recorded on parties inside a category.
-        </div>
-      )}
 
       {/* Live Hierarchy Preview for Party */}
       {isPartyMode && selectedCategoryObj && name.trim() && (
