@@ -2,42 +2,58 @@
 
 import { useState } from 'react';
 import {
-  Building2,
-  Users,
+  FolderKanban,
+  User,
   Check,
   Trash2,
   Pencil,
   Search,
   Copy,
   CheckCheck,
-  FolderTree,
   Plus,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { formatDDMMYYYY, inr } from '@/lib/store';
 import { Card, ListRow } from '@/components/ui';
-import AddPartySheet, { type AccountCreateMode } from '@/components/sheets/AddPartySheet';
-import type { Entry, EntryType, PartySummary } from '@/lib/types';
+import AddPartySheet, { type LedgerCreateMode } from '@/components/sheets/AddPartySheet';
+import type { CategorySummary, Entry, EntryType, PartySummary } from '@/lib/types';
+
+function isOwnerParty(partyKey: string): boolean {
+  return partyKey.includes('owner') || partyKey.includes('myself');
+}
+
+function formatNetLabel(netVal: number, isOwner: boolean): string {
+  if (Math.abs(netVal) < 0.005) return 'Settled ✓';
+  if (isOwner) {
+    return netVal < 0 ? `Biz owes ${inr(-netVal)}` : `You owe ${inr(netVal)}`;
+  }
+  return netVal > 0 ? `+${inr(netVal)}` : `-${inr(Math.abs(netVal))}`;
+}
+
+function netColor(netVal: number, isOwner: boolean): string {
+  if (Math.abs(netVal) < 0.005) return 'var(--green)';
+  if (isOwner) return netVal < 0 ? 'var(--green)' : 'var(--red)';
+  return netVal > 0 ? 'var(--green)' : 'var(--red)';
+}
 
 export default function LoansView({
   openAdd,
   openEdit,
 }: {
-  openAdd: (type: EntryType, party?: string, subAccount?: string) => void;
+  openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
 }) {
-  const { parties, subAccounts, deleteEntry, deleteParty, deleteSubAccount } = useKhata();
-  const [openKey, setOpenKey] = useState<string | null>(null);
-  const [armId, setArmId] = useState<number | null>(null);
+  const { categories, parties, deleteEntry, deleteCategory, deleteParty } = useKhata();
+  const [openCatKey, setOpenCatKey] = useState<string | null>(null);
+  const [openPartyKey, setOpenPartyKey] = useState<string | null>(null);
+  const [armEntryId, setArmEntryId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [addSheetOpen, setAddSheetOpen] = useState(false);
-  const [addMode, setAddMode] = useState<AccountCreateMode>('main');
-  const [addParentParty, setAddParentParty] = useState('');
+  const [addMode, setAddMode] = useState<LedgerCreateMode>('category');
+  const [addInitialCategory, setAddInitialCategory] = useState('');
 
-  // Exclude 'Owner / Myself' from standard customer/vendor "You'll get / You owe" totals so business owner capital doesn't distort party receivables
-  const nonOwnerParties = parties.filter(
-    p => !p.key.includes('owner') && !p.key.includes('myself')
-  );
+  // Exclude Owner/Myself parties from receivables/payables totals
+  const nonOwnerParties = parties.filter(p => !isOwnerParty(p.key));
 
   const rec = nonOwnerParties
     .filter(p => p.net > 0.004)
@@ -48,28 +64,27 @@ export default function LoansView({
     .reduce((n, p) => n - p.net, 0);
 
   function handleDelEntry(id: number) {
-    if (armId !== id) {
-      setArmId(id);
+    if (armEntryId !== id) {
+      setArmEntryId(id);
       return;
     }
     deleteEntry(id);
-    setArmId(null);
+    setArmEntryId(null);
   }
 
-  function openCreateSheet(mode: AccountCreateMode, parentParty = '') {
+  function openCreateSheet(mode: LedgerCreateMode, initialCategory = '') {
     setAddMode(mode);
-    setAddParentParty(parentParty);
+    setAddInitialCategory(initialCategory);
     setAddSheetOpen(true);
   }
 
   const q = search.trim().toLowerCase();
-  const filtered = parties.filter(
-    p =>
+  const filteredCategories = categories.filter(
+    cat =>
       !q ||
-      p.name.toLowerCase().includes(q) ||
-      (p.phone && p.phone.includes(q)) ||
-      p.subAccounts.some(
-        sub => sub.name.toLowerCase().includes(q) || (sub.phone && sub.phone.includes(q))
+      cat.name.toLowerCase().includes(q) ||
+      cat.parties.some(
+        p => p.name.toLowerCase().includes(q) || (p.phone && p.phone.includes(q))
       )
   );
 
@@ -85,15 +100,17 @@ export default function LoansView({
         }}
       >
         <div>
-          <h2 style={{ fontWeight: 800, fontSize: '1.4rem', margin: 0 }}>Parties</h2>
+          <h2 style={{ fontWeight: 800, fontSize: '1.4rem', margin: 0 }}>
+            Categories &amp; Parties
+          </h2>
           <div style={{ fontSize: '.76rem', color: 'var(--mute)', marginTop: 2 }}>
-            {parties.length} Main {parties.length === 1 ? 'Account' : 'Accounts'} ·{' '}
-            {subAccounts.length} {subAccounts.length === 1 ? 'Sub-Account' : 'Sub-Accounts'}
+            {categories.length} {categories.length === 1 ? 'Category' : 'Categories'} ·{' '}
+            {parties.length} {parties.length === 1 ? 'Party' : 'Parties'}
           </div>
         </div>
       </div>
 
-      {/* Summary card for external counterparties */}
+      {/* Summary card for receivables / payables across parties */}
       <Card
         style={{
           padding: '16px 20px',
@@ -128,11 +145,11 @@ export default function LoansView({
         </div>
       </Card>
 
-      {/* Clear 2-Button Creation Bar: Main Account vs Sub-Account */}
+      {/* 2-Button Creation Bar: Category vs Party */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <button
           type="button"
-          onClick={() => openCreateSheet('main')}
+          onClick={() => openCreateSheet('category')}
           style={{
             flex: 1,
             display: 'inline-flex',
@@ -150,13 +167,13 @@ export default function LoansView({
             boxShadow: '0 2px 8px rgba(30,58,138,0.22)',
           }}
         >
-          <Building2 size={15} />
-          <span>+ Main Account</span>
+          <FolderKanban size={15} />
+          <span>+ Category</span>
         </button>
 
         <button
           type="button"
-          onClick={() => openCreateSheet('sub')}
+          onClick={() => openCreateSheet('party')}
           style={{
             flex: 1,
             display: 'inline-flex',
@@ -173,13 +190,13 @@ export default function LoansView({
             cursor: 'pointer',
           }}
         >
-          <FolderTree size={15} />
-          <span>+ Sub-Account</span>
+          <User size={15} />
+          <span>+ Party</span>
         </button>
       </div>
 
       {/* Search Input */}
-      {parties.length > 2 && (
+      {(categories.length > 1 || parties.length > 2) && (
         <div style={{ position: 'relative', marginBottom: 10 }}>
           <Search
             size={15}
@@ -188,7 +205,7 @@ export default function LoansView({
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search Main Account or Sub-Account..."
+            placeholder="Search Category, Party, or phone..."
             style={{
               width: '100%',
               padding: '9px 12px 9px 36px',
@@ -202,155 +219,138 @@ export default function LoansView({
         </div>
       )}
 
-      {parties.length === 0 ? (
+      {categories.length === 0 ? (
         <div style={{ textAlign: 'center', color: 'var(--mute)', padding: '48px 16px' }}>
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
-            <Users size={48} strokeWidth={1.5} color="var(--mute)" />
+            <FolderKanban size={48} strokeWidth={1.5} color="var(--mute)" />
           </div>
-          <div style={{ fontWeight: 600 }}>No Main Accounts yet.</div>
+          <div style={{ fontWeight: 600 }}>No Categories yet.</div>
           <div style={{ fontSize: '.85rem', marginTop: 4 }}>
-            Tap <b>+ Main Account</b> above to add your first party.
+            Tap <b>+ Category</b> above to create your first category, then add parties inside it.
           </div>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : filteredCategories.length === 0 ? (
         <div style={{ textAlign: 'center', color: 'var(--mute)', padding: '32px 16px', fontSize: '.88rem' }}>
-          No matching Main Accounts or Sub-Accounts.
+          No matching Categories or Parties.
         </div>
       ) : (
         <Card>
-          {filtered.map((p, i) => {
-            const isOwner = p.key.includes('owner') || p.key.includes('myself');
-            const settled = Math.abs(p.net) < 0.005;
-            const isOpen = openKey === p.key;
-            const hue = [...p.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
-
-            let statusSubtitle = 'Settled';
-            if (!settled) {
-              if (isOwner) {
-                statusSubtitle =
-                  p.net < 0
-                    ? `Biz owes you ${inr(-p.net)}`
-                    : `You owe biz ${inr(p.net)}`;
-              } else {
-                statusSubtitle = p.net > 0 ? 'owes you' : 'you owe';
-              }
-            }
+          {filteredCategories.map((cat, i) => {
+            const settled = Math.abs(cat.net) < 0.005;
+            const hasMatchingPartySearch =
+              Boolean(q) &&
+              cat.parties.some(
+                p => p.name.toLowerCase().includes(q) || (p.phone && p.phone.includes(q))
+              );
+            const isOpen = openCatKey === cat.key || hasMatchingPartySearch;
+            const hue = [...cat.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
 
             return (
-              <div key={p.key}>
+              <div key={cat.key}>
                 <ListRow
                   icon={
                     <span
                       style={{
                         width: 42,
                         height: 42,
-                        borderRadius: '50%',
-                        background: isOwner
-                          ? 'rgba(59, 130, 246, 0.15)'
-                          : `hsl(${hue} 55% 50% / .2)`,
+                        borderRadius: 12,
+                        background: `hsl(${hue} 55% 50% / .16)`,
                         display: 'grid',
                         placeItems: 'center',
-                        fontWeight: 700,
-                        color: isOwner ? 'var(--accent)' : `hsl(${hue} 55% 38%)`,
+                        fontWeight: 800,
+                        color: `hsl(${hue} 55% 36%)`,
                         fontSize: '1rem',
                       }}
                     >
-                      {isOwner ? '👤' : p.name[0].toUpperCase()}
+                      {cat.name[0].toUpperCase()}
                     </span>
                   }
                   title={
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span>{p.name}</span>
+                      <span>{cat.name}</span>
                       <span
                         style={{
                           fontSize: '.64rem',
                           fontWeight: 700,
                           padding: '1px 6px',
                           borderRadius: 10,
-                          background: isOwner
-                            ? 'rgba(59, 130, 246, 0.15)'
-                            : 'rgba(15, 23, 42, 0.06)',
-                          color: isOwner ? 'var(--accent)' : 'var(--mute)',
+                          background: 'rgba(30, 58, 138, 0.08)',
+                          color: 'var(--accent)',
                         }}
                       >
-                        {isOwner ? 'Owner · Main' : 'Main'}
+                        {cat.parties.length} {cat.parties.length === 1 ? 'party' : 'parties'}
                       </span>
-                      {p.subAccounts.length > 0 && (
-                        <span
-                          style={{
-                            fontSize: '.64rem',
-                            fontWeight: 700,
-                            padding: '1px 6px',
-                            borderRadius: 10,
-                            background: 'rgba(30, 58, 138, 0.08)',
-                            color: 'var(--accent)',
-                          }}
-                        >
-                          {p.subAccounts.length} sub
-                        </span>
-                      )}
                     </span>
                   }
                   sub={
-                    settled ? (
+                    cat.count === 0 ? (
+                      <span>
+                        {cat.parties.length === 0
+                          ? 'No parties yet'
+                          : 'No entries recorded yet'}
+                      </span>
+                    ) : settled ? (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <Check size={13} strokeWidth={2.5} color="var(--green)" /> Settled
-                        {p.phone ? ` · ${p.phone}` : ''}
+                        <Check size={13} strokeWidth={2.5} color="var(--green)" /> Settled · {cat.count}{' '}
+                        {cat.count === 1 ? 'entry' : 'entries'}
                       </span>
                     ) : (
                       <span>
-                        {statusSubtitle}
-                        {p.phone ? ` · ${p.phone}` : ''}
+                        {cat.net > 0 ? 'Net receivable' : 'Net payable'} · {cat.count}{' '}
+                        {cat.count === 1 ? 'entry' : 'entries'}
                       </span>
                     )
                   }
                   style={{
                     borderBottom:
-                      i < filtered.length - 1 || isOpen ? '1px solid var(--line)' : 'none',
+                      i < filteredCategories.length - 1 || isOpen ? '1px solid var(--line)' : 'none',
                   }}
-                  onClick={() => setOpenKey(isOpen ? null : p.key)}
+                  onClick={() => setOpenCatKey(openCatKey === cat.key ? null : cat.key)}
                   right={
                     <span
                       className="num"
                       style={{
                         fontWeight: 700,
                         fontSize: '.95rem',
-                        color: settled
-                          ? 'var(--mute)'
-                          : isOwner
-                          ? p.net < 0
+                        color:
+                          cat.count === 0
+                            ? 'var(--mute)'
+                            : settled
                             ? 'var(--green)'
-                            : 'var(--red)'
-                          : p.net > 0
-                          ? 'var(--green)'
-                          : 'var(--red)',
+                            : cat.net > 0
+                            ? 'var(--green)'
+                            : 'var(--red)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: 2,
                       }}
                     >
-                      {settled ? (
+                      {cat.count === 0 ? (
+                        '—'
+                      ) : settled ? (
                         <Check size={18} strokeWidth={2.5} color="var(--green)" />
                       ) : (
-                        inr(Math.abs(p.net))
+                        inr(Math.abs(cat.net))
                       )}
                     </span>
                   }
                 />
                 {isOpen && (
-                  <PartyDetails
-                    p={p}
-                    isOwner={isOwner}
-                    armId={armId}
+                  <CategoryDetails
+                    cat={cat}
+                    searchQuery={q}
+                    openPartyKey={openPartyKey}
+                    setOpenPartyKey={setOpenPartyKey}
+                    armEntryId={armEntryId}
                     onDelEntry={handleDelEntry}
-                    onDeleteMainAccount={() => {
-                      deleteParty(p.name);
-                      setOpenKey(null);
+                    onDeleteCategory={() => {
+                      deleteCategory(cat.name);
+                      setOpenCatKey(null);
                     }}
-                    onDeleteSubAccount={subName => deleteSubAccount(p.name, subName)}
+                    onDeleteParty={partyName => deleteParty(cat.name, partyName)}
                     openAdd={openAdd}
                     openEdit={openEdit}
-                    onAddSubAccount={() => openCreateSheet('sub', p.name)}
+                    onAddParty={() => openCreateSheet('party', cat.name)}
                   />
                 )}
               </div>
@@ -359,125 +359,98 @@ export default function LoansView({
         </Card>
       )}
 
-      {/* Create Main Account / Sub-Account Sheet */}
+      {/* Create Category / Party Sheet */}
       <AddPartySheet
         open={addSheetOpen}
         initialMode={addMode}
-        initialParentParty={addParentParty}
+        initialCategory={addInitialCategory}
         onClose={() => {
           setAddSheetOpen(false);
-          setAddParentParty('');
+          setAddInitialCategory('');
         }}
       />
     </div>
   );
 }
 
-function PartyDetails({
-  p,
-  isOwner,
-  armId,
+function CategoryDetails({
+  cat,
+  searchQuery,
+  openPartyKey,
+  setOpenPartyKey,
+  armEntryId,
   onDelEntry,
-  onDeleteMainAccount,
-  onDeleteSubAccount,
+  onDeleteCategory,
+  onDeleteParty,
   openAdd,
   openEdit,
-  onAddSubAccount,
+  onAddParty,
 }: {
-  p: PartySummary;
-  isOwner: boolean;
-  armId: number | null;
+  cat: CategorySummary;
+  searchQuery: string;
+  openPartyKey: string | null;
+  setOpenPartyKey: (k: string | null) => void;
+  armEntryId: number | null;
   onDelEntry: (id: number) => void;
-  onDeleteMainAccount: () => void;
-  onDeleteSubAccount: (subName: string) => void;
-  openAdd: (type: EntryType, party?: string, subAccount?: string) => void;
+  onDeleteCategory: () => void;
+  onDeleteParty: (partyName: string) => void;
+  openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
-  onAddSubAccount: () => void;
+  onAddParty: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
-  const [subFilter, setSubFilter] = useState<'all' | 'direct' | string>('all');
-  const [confirmDeleteMain, setConfirmDeleteMain] = useState(false);
-  const [armSubKey, setArmSubKey] = useState<string | null>(null);
-  const settled = Math.abs(p.net) < 0.005;
+  const [copiedCat, setCopiedCat] = useState(false);
+  const [confirmDeleteCat, setConfirmDeleteCat] = useState(false);
+  const [armPartyKey, setArmPartyKey] = useState<string | null>(null);
+  const settled = Math.abs(cat.net) < 0.005;
 
-  const activeSub =
-    subFilter !== 'all' && subFilter !== 'direct'
-      ? p.subAccounts.find(s => s.key === subFilter)
-      : undefined;
+  const visibleParties = searchQuery
+    ? cat.parties.filter(
+        p =>
+          cat.name.toLowerCase().includes(searchQuery) ||
+          p.name.toLowerCase().includes(searchQuery) ||
+          (p.phone && p.phone.includes(searchQuery))
+      )
+    : cat.parties;
 
-  const visibleItems =
-    subFilter === 'all'
-      ? p.items
-      : subFilter === 'direct'
-      ? p.directItems
-      : activeSub?.items || p.items;
-
-  function formatNetLabel(netVal: number): string {
-    if (Math.abs(netVal) < 0.005) return 'Settled ✓';
-    if (isOwner) {
-      return netVal < 0 ? `Biz owes ${inr(-netVal)}` : `You owe ${inr(netVal)}`;
-    }
-    return netVal > 0 ? `+${inr(netVal)}` : `-${inr(Math.abs(netVal))}`;
-  }
-
-  function netColor(netVal: number): string {
-    if (Math.abs(netVal) < 0.005) return 'var(--green)';
-    if (isOwner) return netVal < 0 ? 'var(--green)' : 'var(--red)';
-    return netVal > 0 ? 'var(--green)' : 'var(--red)';
-  }
-
-  function copySummary() {
-    let statusText = 'Fully Settled';
-    if (!settled) {
-      if (isOwner) {
-        statusText =
-          p.net < 0
-            ? `Business owes you ${inr(-p.net)}`
-            : `You owe business ${inr(p.net)}`;
-      } else {
-        statusText =
-          p.net > 0 ? `They owe you ${inr(p.net)}` : `You owe them ${inr(Math.abs(p.net))}`;
-      }
-    }
-
-    const subLines =
-      p.subAccounts.length > 0
-        ? `\nBreakdown:\n` +
-          (p.directItems.length > 0
-            ? `  • Main Account (Direct): ${formatNetLabel(p.directNet)}\n`
-            : '') +
-          p.subAccounts
-            .map(sub => `  • Sub-Account (${sub.name}): ${formatNetLabel(sub.net)}`)
+  function copyCategorySummary() {
+    const partyLines =
+      cat.parties.length > 0
+        ? '\nParties:\n' +
+          cat.parties
+            .map(
+              p =>
+                `  • ${p.name}: ${formatNetLabel(p.net, isOwnerParty(p.key))} (${p.count} entries)`
+            )
             .join('\n')
         : '';
 
     const text =
-      `Passbook Statement: ${p.name} (Main Account)\n` +
+      `Category Statement: ${cat.name}\n` +
       `---------------------------\n` +
-      `${isOwner ? 'Paid into Business' : 'Total Given / Paid'}: ${inr(p.totalOut)}\n` +
-      `${isOwner ? 'Taken from Business' : 'Total Received / Got'}: ${inr(p.totalIn)}\n` +
-      `Net Status: ${statusText}\n` +
-      `Total Entries: ${p.items.length}` +
-      subLines;
+      `Total Paid: ${inr(cat.totalOut)}\n` +
+      `Total Got: ${inr(cat.totalIn)}\n` +
+      `Net Balance: ${
+        settled ? 'Settled' : cat.net > 0 ? `+${inr(cat.net)}` : `-${inr(Math.abs(cat.net))}`
+      }\n` +
+      `Parties: ${cat.parties.length} · Entries: ${cat.count}` +
+      partyLines;
 
     if (navigator.clipboard) {
       navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setCopiedCat(true);
+      setTimeout(() => setCopiedCat(false), 2000);
     }
   }
-
-  const targetSubForQuickAdd = activeSub ? activeSub.name : '';
 
   return (
     <div
       style={{
-        padding: '8px 16px 14px',
+        padding: '10px 14px 14px',
         borderBottom: '1px solid var(--line)',
         background: 'rgba(0,0,0,0.015)',
       }}
     >
-      {/* Top action row */}
+      {/* Category Header Row */}
       <div
         style={{
           display: 'flex',
@@ -488,13 +461,13 @@ function PartyDetails({
         }}
       >
         <span style={{ fontSize: '.78rem', color: 'var(--mute)', fontWeight: 600 }}>
-          {isOwner ? 'Owner Capital & Drawings' : 'Main Account · Combined Total'}
+          Category Summary · {cat.count} {cat.count === 1 ? 'entry' : 'entries'}
         </span>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
-            onClick={copySummary}
+            onClick={copyCategorySummary}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -504,51 +477,51 @@ function PartyDetails({
               borderRadius: 8,
               background: 'var(--bg)',
               border: '1px solid var(--line)',
-              color: copied ? 'var(--green)' : 'var(--mute)',
+              color: copiedCat ? 'var(--green)' : 'var(--mute)',
               cursor: 'pointer',
             }}
           >
-            {copied ? <CheckCheck size={12} /> : <Copy size={12} />}
-            <span>{copied ? 'Copied' : 'Share'}</span>
+            {copiedCat ? <CheckCheck size={12} /> : <Copy size={12} />}
+            <span>{copiedCat ? 'Copied' : 'Share'}</span>
           </button>
 
-          {!isOwner && (
-            <button
-              type="button"
-              onClick={() => {
-                if (!confirmDeleteMain) {
-                  setConfirmDeleteMain(true);
-                  return;
-                }
-                onDeleteMainAccount();
-              }}
-              title="Delete Main Account"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                fontSize: '.74rem',
-                fontWeight: 700,
-                padding: '3px 8px',
-                borderRadius: 8,
-                background: confirmDeleteMain ? 'rgba(239,68,68,0.12)' : 'var(--bg)',
-                border: `1px solid ${confirmDeleteMain ? 'var(--red)' : 'var(--line)'}`,
-                color: confirmDeleteMain ? 'var(--red)' : 'var(--mute)',
-                cursor: 'pointer',
-              }}
-            >
-              <Trash2 size={12} />
-              {confirmDeleteMain && (
-                <span>
-                  {p.items.length > 0 ? `Delete + ${p.items.length} entries?` : 'Confirm?'}
-                </span>
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (!confirmDeleteCat) {
+                setConfirmDeleteCat(true);
+                return;
+              }
+              onDeleteCategory();
+            }}
+            title="Delete Category"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              fontSize: '.74rem',
+              fontWeight: 700,
+              padding: '3px 8px',
+              borderRadius: 8,
+              background: confirmDeleteCat ? 'rgba(239,68,68,0.12)' : 'var(--bg)',
+              border: `1px solid ${confirmDeleteCat ? 'var(--red)' : 'var(--line)'}`,
+              color: confirmDeleteCat ? 'var(--red)' : 'var(--mute)',
+              cursor: 'pointer',
+            }}
+          >
+            <Trash2 size={12} />
+            {confirmDeleteCat && (
+              <span>
+                {cat.parties.length > 0
+                  ? `Delete + ${cat.parties.length} parties?`
+                  : 'Confirm?'}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* 3-Column Summary: In / Out / Net */}
+      {/* Category 3-Column Summary */}
       <div
         style={{
           display: 'grid',
@@ -562,50 +535,23 @@ function PartyDetails({
         }}
       >
         <div>
-          <div
-            style={{
-              fontSize: '.68rem',
-              color: 'var(--mute)',
-              textTransform: 'uppercase',
-              letterSpacing: '.4px',
-            }}
-          >
-            {isOwner ? 'Paid In' : 'Total Paid'}
+          <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase', letterSpacing: '.4px' }}>
+            Total Paid
           </div>
-          <div
-            className="num"
-            style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--red)', marginTop: 1 }}
-          >
-            {inr(p.totalOut)}
+          <div className="num" style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--red)', marginTop: 1 }}>
+            {inr(cat.totalOut)}
           </div>
         </div>
         <div style={{ borderLeft: '1px solid var(--line)', borderRight: '1px solid var(--line)' }}>
-          <div
-            style={{
-              fontSize: '.68rem',
-              color: 'var(--mute)',
-              textTransform: 'uppercase',
-              letterSpacing: '.4px',
-            }}
-          >
-            {isOwner ? 'Taken Out' : 'Total Got'}
+          <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase', letterSpacing: '.4px' }}>
+            Total Got
           </div>
-          <div
-            className="num"
-            style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--green)', marginTop: 1 }}
-          >
-            {inr(p.totalIn)}
+          <div className="num" style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--green)', marginTop: 1 }}>
+            {inr(cat.totalIn)}
           </div>
         </div>
         <div>
-          <div
-            style={{
-              fontSize: '.68rem',
-              color: 'var(--mute)',
-              textTransform: 'uppercase',
-              letterSpacing: '.4px',
-            }}
-          >
+          <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase', letterSpacing: '.4px' }}>
             Net
           </div>
           <div
@@ -613,156 +559,103 @@ function PartyDetails({
             style={{
               fontWeight: 700,
               fontSize: '.9rem',
-              color: settled
-                ? 'var(--green)'
-                : isOwner
-                ? p.net < 0
-                  ? 'var(--green)'
-                  : 'var(--red)'
-                : p.net > 0
-                ? 'var(--green)'
-                : 'var(--red)',
+              color: settled ? 'var(--green)' : cat.net > 0 ? 'var(--green)' : 'var(--red)',
               marginTop: 1,
             }}
           >
-            {settled
-              ? 'Settled ✓'
-              : isOwner
-              ? p.net < 0
-                ? `Biz owes ${inr(-p.net)}`
-                : `You owe ${inr(p.net)}`
-              : p.net > 0
-              ? `+${inr(p.net)}`
-              : `-${inr(Math.abs(p.net))}`}
+            {settled ? 'Settled ✓' : cat.net > 0 ? `+${inr(cat.net)}` : `-${inr(Math.abs(cat.net))}`}
           </div>
         </div>
       </div>
 
-      {/* Sub-Accounts Section */}
-      <div style={{ marginBottom: 12 }}>
-        <div
+      {/* Parties under Category */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 8,
+        }}
+      >
+        <span
           style={{
-            display: 'flex',
-            justifyContent: 'space-between',
+            fontSize: '.72rem',
+            fontWeight: 700,
+            color: 'var(--mute)',
+            textTransform: 'uppercase',
+            letterSpacing: '.4px',
+            display: 'inline-flex',
             alignItems: 'center',
-            marginBottom: 6,
+            gap: 4,
           }}
         >
-          <span
-            style={{
-              fontSize: '.72rem',
-              fontWeight: 700,
-              color: 'var(--mute)',
-              textTransform: 'uppercase',
-              letterSpacing: '.4px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-            }}
-          >
-            <FolderTree size={12} />
-            <span>Sub-Accounts ({p.subAccounts.length})</span>
-          </span>
-          <button
-            type="button"
-            onClick={onAddSubAccount}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              fontSize: '.74rem',
-              fontWeight: 700,
-              padding: '3px 8px',
-              borderRadius: 8,
-              background: 'rgba(30, 58, 138, 0.08)',
-              border: '1px solid rgba(30, 58, 138, 0.2)',
-              color: 'var(--accent)',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={12} />
-            <span>Add Sub-Account</span>
-          </button>
+          <User size={12} />
+          <span>Parties ({cat.parties.length})</span>
+        </span>
+        <button
+          type="button"
+          onClick={onAddParty}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 3,
+            fontSize: '.74rem',
+            fontWeight: 700,
+            padding: '4px 9px',
+            borderRadius: 8,
+            background: 'rgba(30, 58, 138, 0.08)',
+            border: '1px solid rgba(30, 58, 138, 0.2)',
+            color: 'var(--accent)',
+            cursor: 'pointer',
+          }}
+        >
+          <Plus size={12} />
+          <span>Add Party</span>
+        </button>
+      </div>
+
+      {visibleParties.length === 0 ? (
+        <div
+          style={{
+            fontSize: '.82rem',
+            color: 'var(--mute)',
+            padding: '14px 12px',
+            textAlign: 'center',
+            background: 'var(--card)',
+            borderRadius: 10,
+            border: '1px dashed var(--line)',
+          }}
+        >
+          No parties in this category yet. Tap <b>+ Add Party</b> to record entries.
         </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {visibleParties.map(party => {
+            const owner = isOwnerParty(party.key);
+            const isPartyOpen = openPartyKey === party.compositeKey;
+            const isArmed = armPartyKey === party.compositeKey;
 
-        {p.subAccounts.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {/* Filter All pill when a sub-filter is active */}
-            {subFilter !== 'all' && (
-              <button
-                type="button"
-                onClick={() => setSubFilter('all')}
-                style={{
-                  alignSelf: 'flex-start',
-                  fontSize: '.72rem',
-                  fontWeight: 600,
-                  color: 'var(--accent)',
-                  background: 'none',
-                  border: 0,
-                  padding: '2px 0',
-                  cursor: 'pointer',
-                }}
-              >
-                ← Show all {p.items.length} entries (Combined)
-              </button>
-            )}
-
-            {/* Direct (Main Account) bucket if direct entries exist */}
-            {p.directItems.length > 0 && (
+            return (
               <div
-                onClick={() => setSubFilter(subFilter === 'direct' ? 'all' : 'direct')}
+                key={party.compositeKey}
                 style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '8px 10px',
-                  borderRadius: 10,
-                  background: subFilter === 'direct' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
-                  border: `1px solid ${subFilter === 'direct' ? 'var(--accent)' : 'var(--line)'}`,
-                  cursor: 'pointer',
+                  borderRadius: 12,
+                  background: 'var(--card)',
+                  border: `1px solid ${isPartyOpen ? 'var(--accent)' : 'var(--line)'}`,
+                  overflow: 'hidden',
                 }}
               >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontWeight: 700, fontSize: '.83rem' }}>
-                      Main Account (Direct)
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '.7rem', color: 'var(--mute)' }}>
-                    {p.directItems.length} {p.directItems.length === 1 ? 'entry' : 'entries'}
-                  </div>
-                </div>
-                <span
-                  className="num"
-                  style={{
-                    fontWeight: 700,
-                    fontSize: '.85rem',
-                    color: netColor(p.directNet),
-                  }}
-                >
-                  {formatNetLabel(p.directNet)}
-                </span>
-              </div>
-            )}
-
-            {/* Sub-account rows */}
-            {p.subAccounts.map(sub => {
-              const isSubSelected = subFilter === sub.key;
-              const isArmed = armSubKey === sub.key;
-              return (
+                {/* Party Summary Row */}
                 <div
-                  key={sub.key}
-                  onClick={() => setSubFilter(isSubSelected ? 'all' : sub.key)}
+                  onClick={() =>
+                    setOpenPartyKey(isPartyOpen ? null : party.compositeKey)
+                  }
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     gap: 8,
-                    padding: '8px 10px',
-                    marginLeft: 8,
-                    borderRadius: 10,
-                    background: isSubSelected ? 'rgba(30,58,138,0.08)' : 'var(--card)',
-                    border: `1px solid ${isSubSelected ? 'var(--accent)' : 'var(--line)'}`,
+                    padding: '10px 12px',
                     cursor: 'pointer',
                   }}
                 >
@@ -771,12 +664,11 @@ function PartyDetails({
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: 5,
+                        gap: 6,
                         fontWeight: 700,
-                        fontSize: '.85rem',
+                        fontSize: '.9rem',
                       }}
                     >
-                      <span style={{ color: 'var(--mute)', fontWeight: 600 }}>↳</span>
                       <span
                         style={{
                           whiteSpace: 'nowrap',
@@ -784,25 +676,27 @@ function PartyDetails({
                           textOverflow: 'ellipsis',
                         }}
                       >
-                        {sub.name}
+                        {party.name}
                       </span>
-                      <span
-                        style={{
-                          fontSize: '.6rem',
-                          fontWeight: 700,
-                          padding: '1px 5px',
-                          borderRadius: 6,
-                          background: 'rgba(30, 58, 138, 0.08)',
-                          color: 'var(--accent)',
-                          flexShrink: 0,
-                        }}
-                      >
-                        Sub
-                      </span>
+                      {owner && (
+                        <span
+                          style={{
+                            fontSize: '.62rem',
+                            fontWeight: 700,
+                            padding: '1px 6px',
+                            borderRadius: 8,
+                            background: 'rgba(59, 130, 246, 0.14)',
+                            color: 'var(--accent)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          Owner
+                        </span>
+                      )}
                     </div>
-                    <div style={{ fontSize: '.7rem', color: 'var(--mute)', paddingLeft: 14 }}>
-                      {sub.count} {sub.count === 1 ? 'entry' : 'entries'}
-                      {sub.phone ? ` · ${sub.phone}` : ''}
+                    <div style={{ fontSize: '.72rem', color: 'var(--mute)', marginTop: 1 }}>
+                      {party.count} {party.count === 1 ? 'entry' : 'entries'}
+                      {party.phone ? ` · ${party.phone}` : ''}
                     </div>
                   </div>
 
@@ -812,22 +706,22 @@ function PartyDetails({
                       style={{
                         fontWeight: 700,
                         fontSize: '.84rem',
-                        color: netColor(sub.net),
+                        color: netColor(party.net, owner),
                       }}
                     >
-                      {formatNetLabel(sub.net)}
+                      {formatNetLabel(party.net, owner)}
                     </span>
                     <button
                       type="button"
                       onClick={e => {
                         e.stopPropagation();
-                        openAdd('out', p.name, sub.name);
+                        openAdd('out', cat.name, party.name);
                       }}
-                      title={`Pay to ${sub.name}`}
+                      title={`Cash OUT to ${party.name}`}
                       style={{
-                        padding: '3px 7px',
+                        padding: '3px 8px',
                         borderRadius: 7,
-                        fontSize: '.7rem',
+                        fontSize: '.74rem',
                         fontWeight: 700,
                         background: 'rgba(239, 68, 68, 0.08)',
                         border: '1px solid rgba(239, 68, 68, 0.25)',
@@ -841,13 +735,13 @@ function PartyDetails({
                       type="button"
                       onClick={e => {
                         e.stopPropagation();
-                        openAdd('in', p.name, sub.name);
+                        openAdd('in', cat.name, party.name);
                       }}
-                      title={`Receive from ${sub.name}`}
+                      title={`Cash IN from ${party.name}`}
                       style={{
-                        padding: '3px 7px',
+                        padding: '3px 8px',
                         borderRadius: 7,
-                        fontSize: '.7rem',
+                        fontSize: '.74rem',
                         fontWeight: 700,
                         background: 'rgba(34, 197, 94, 0.08)',
                         border: '1px solid rgba(34, 197, 94, 0.25)',
@@ -862,14 +756,14 @@ function PartyDetails({
                       onClick={e => {
                         e.stopPropagation();
                         if (!isArmed) {
-                          setArmSubKey(sub.key);
+                          setArmPartyKey(party.compositeKey);
                           return;
                         }
-                        if (isSubSelected) setSubFilter('all');
-                        setArmSubKey(null);
-                        onDeleteSubAccount(sub.name);
+                        if (isPartyOpen) setOpenPartyKey(null);
+                        setArmPartyKey(null);
+                        onDeleteParty(party.name);
                       }}
-                      title={`Delete Sub-Account ${sub.name}`}
+                      title={`Delete Party ${party.name}`}
                       style={{
                         padding: '3px 5px',
                         borderRadius: 7,
@@ -885,90 +779,169 @@ function PartyDetails({
                       }}
                     >
                       {isArmed ? (
-                        <span>{sub.count > 0 ? `Del + ${sub.count}?` : 'Del?'}</span>
+                        <span>{party.count > 0 ? `Del + ${party.count}?` : 'Del?'}</span>
                       ) : (
                         <Trash2 size={12} />
                       )}
                     </button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
 
-      {/* Dual action buttons */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                {/* Expanded Party Ledger */}
+                {isPartyOpen && (
+                  <PartyLedger
+                    party={party}
+                    isOwner={owner}
+                    armEntryId={armEntryId}
+                    onDelEntry={onDelEntry}
+                    openAdd={openAdd}
+                    openEdit={openEdit}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PartyLedger({
+  party,
+  isOwner,
+  armEntryId,
+  onDelEntry,
+  openAdd,
+  openEdit,
+}: {
+  party: PartySummary;
+  isOwner: boolean;
+  armEntryId: number | null;
+  onDelEntry: (id: number) => void;
+  openAdd: (type: EntryType, category?: string, party?: string) => void;
+  openEdit: (entry: Entry) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const settled = Math.abs(party.net) < 0.005;
+
+  function copyPartySummary() {
+    let statusText = 'Fully Settled';
+    if (!settled) {
+      if (isOwner) {
+        statusText =
+          party.net < 0
+            ? `Business owes you ${inr(-party.net)}`
+            : `You owe business ${inr(party.net)}`;
+      } else {
+        statusText =
+          party.net > 0
+            ? `They owe you ${inr(party.net)}`
+            : `You owe them ${inr(Math.abs(party.net))}`;
+      }
+    }
+
+    const text =
+      `Passbook Statement: ${party.name} (${party.category})\n` +
+      `---------------------------\n` +
+      `${isOwner ? 'Paid into Business' : 'Total Given / Paid'}: ${inr(party.totalOut)}\n` +
+      `${isOwner ? 'Taken from Business' : 'Total Received / Got'}: ${inr(party.totalIn)}\n` +
+      `Net Status: ${statusText}\n` +
+      `Total Entries: ${party.items.length}`;
+
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  return (
+    <div
+      style={{
+        padding: '10px 12px 12px',
+        borderTop: '1px solid var(--line)',
+        background: 'rgba(30, 58, 138, 0.02)',
+      }}
+    >
+      {/* Share + Quick Action Row */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 8,
+        }}
+      >
+        <span style={{ fontSize: '.72rem', fontWeight: 700, color: 'var(--mute)', textTransform: 'uppercase' }}>
+          {party.category} → {party.name}
+        </span>
         <button
           type="button"
-          onClick={() => openAdd('out', p.name, targetSubForQuickAdd)}
+          onClick={copyPartySummary}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            fontSize: '.72rem',
+            padding: '2px 7px',
+            borderRadius: 7,
+            background: 'var(--bg)',
+            border: '1px solid var(--line)',
+            color: copied ? 'var(--green)' : 'var(--mute)',
+            cursor: 'pointer',
+          }}
+        >
+          {copied ? <CheckCheck size={11} /> : <Copy size={11} />}
+          <span>{copied ? 'Copied' : 'Share'}</span>
+        </button>
+      </div>
+
+      {/* Dual action buttons for this Party */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <button
+          type="button"
+          onClick={() => openAdd('out', party.category, party.name)}
           style={{
             flex: 1,
-            padding: '9px 6px',
-            borderRadius: 11,
+            padding: '8px 6px',
+            borderRadius: 10,
             background: 'rgba(239, 68, 68, 0.08)',
             border: '1px solid rgba(239, 68, 68, 0.25)',
             color: 'var(--red)',
             fontWeight: 700,
-            fontSize: '.82rem',
+            fontSize: '.8rem',
             cursor: 'pointer',
           }}
         >
-          {isOwner
-            ? '- Take Money from Biz'
-            : activeSub
-            ? `Pay · ${activeSub.name}`
-            : 'Pay (Main Account)'}
+          {isOwner ? '- Take from Biz' : `Pay · ${party.name}`}
         </button>
         <button
           type="button"
-          onClick={() => openAdd('in', p.name, targetSubForQuickAdd)}
+          onClick={() => openAdd('in', party.category, party.name)}
           style={{
             flex: 1,
-            padding: '9px 6px',
-            borderRadius: 11,
+            padding: '8px 6px',
+            borderRadius: 10,
             background: 'rgba(34, 197, 94, 0.08)',
             border: '1px solid rgba(34, 197, 94, 0.25)',
             color: 'var(--green)',
             fontWeight: 700,
-            fontSize: '.82rem',
+            fontSize: '.8rem',
             cursor: 'pointer',
           }}
         >
-          {isOwner
-            ? '+ Put Money into Biz'
-            : activeSub
-            ? `Receive · ${activeSub.name}`
-            : 'Receive (Main Account)'}
+          {isOwner ? '+ Put into Biz' : `Receive · ${party.name}`}
         </button>
       </div>
 
-      {/* Entry History */}
-      <div
-        style={{
-          fontSize: '.74rem',
-          color: 'var(--mute)',
-          fontWeight: 600,
-          marginBottom: 4,
-          textTransform: 'uppercase',
-          letterSpacing: '.4px',
-        }}
-      >
-        Transactions · {p.name}
-        {subFilter === 'direct'
-          ? ' · Main Account (Direct)'
-          : activeSub
-          ? ` → ${activeSub.name}`
-          : ''}
-      </div>
-
-      {visibleItems.length === 0 ? (
-        <div style={{ fontSize: '.8rem', color: 'var(--mute)', padding: '10px 0' }}>
-          No entries recorded yet.
+      {/* Transactions */}
+      {party.items.length === 0 ? (
+        <div style={{ fontSize: '.78rem', color: 'var(--mute)', padding: '6px 0' }}>
+          No entries recorded for {party.name} yet.
         </div>
       ) : (
-        [...visibleItems].reverse().map(e => {
+        [...party.items].reverse().map(e => {
           const isIn = e.type === 'in';
           return (
             <div
@@ -978,8 +951,8 @@ function PartyDetails({
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 gap: 8,
-                padding: '8px 0',
-                fontSize: '.86rem',
+                padding: '7px 0',
+                fontSize: '.84rem',
                 borderTop: '1px solid var(--line)',
               }}
             >
@@ -989,14 +962,14 @@ function PartyDetails({
                     style={{
                       fontWeight: 600,
                       color: isIn ? 'var(--green)' : 'var(--red)',
-                      fontSize: '.82rem',
+                      fontSize: '.8rem',
                     }}
                   >
                     {isIn ? 'Cash IN' : 'Cash OUT'}
                   </span>
                   <span
                     style={{
-                      fontSize: '.68rem',
+                      fontSize: '.66rem',
                       padding: '1px 6px',
                       borderRadius: 8,
                       background: 'var(--bg)',
@@ -1006,22 +979,8 @@ function PartyDetails({
                   >
                     {e.account}
                   </span>
-                  {e.subAccount && (
-                    <span
-                      style={{
-                        fontSize: '.68rem',
-                        fontWeight: 600,
-                        padding: '1px 6px',
-                        borderRadius: 8,
-                        background: 'rgba(30, 58, 138, 0.08)',
-                        color: 'var(--accent)',
-                      }}
-                    >
-                      ↳ {e.subAccount}
-                    </span>
-                  )}
                 </div>
-                <div style={{ color: 'var(--mute)', fontSize: '.76rem', marginTop: 2 }}>
+                <div style={{ color: 'var(--mute)', fontSize: '.74rem', marginTop: 2 }}>
                   {formatDDMMYYYY(e.date)}
                   {e.note ? ` · ${e.note}` : ''}
                 </div>
@@ -1033,7 +992,7 @@ function PartyDetails({
                   style={{
                     fontWeight: 700,
                     color: isIn ? 'var(--green)' : 'var(--red)',
-                    fontSize: '.92rem',
+                    fontSize: '.9rem',
                   }}
                 >
                   {isIn ? '+' : '-'}{inr(e.amount)}
@@ -1056,16 +1015,16 @@ function PartyDetails({
                 <button
                   onClick={() => onDelEntry(e.id)}
                   style={{
-                    color: armId === e.id ? 'var(--red)' : 'var(--mute)',
+                    color: armEntryId === e.id ? 'var(--red)' : 'var(--mute)',
                     padding: '4px 6px',
-                    fontSize: '.78rem',
+                    fontSize: '.76rem',
                     fontWeight: 600,
                     background: 'none',
                     border: 0,
                     cursor: 'pointer',
                   }}
                 >
-                  {armId === e.id ? <span>Sure?</span> : <Trash2 size={13} />}
+                  {armEntryId === e.id ? <span>Sure?</span> : <Trash2 size={13} />}
                 </button>
               </div>
             </div>

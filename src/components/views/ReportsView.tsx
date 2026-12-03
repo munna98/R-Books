@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import { useKhata } from '@/context/KhataContext';
-import { inr, isoDate, r2 } from '@/lib/store';
+import { DEFAULT_CATEGORY, inr, isoDate, r2 } from '@/lib/store';
 import { Card, MonthNav, Seg } from '@/components/ui';
 
 type Period = 'm' | '3m' | 'y' | 'all';
 type StatTab = 'in' | 'out';
+type GroupBy = 'category' | 'party';
 
 export default function ReportsView() {
   const { entries } = useKhata();
@@ -14,6 +15,8 @@ export default function ReportsView() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [period, setPeriod] = useState<Period>('m');
   const [statTab, setStatTab] = useState<StatTab>('out');
+  const [groupBy, setGroupBy] = useState<GroupBy>('category');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
   function shiftMonth(n: number) {
     const [y, m] = month.split('-').map(Number);
@@ -32,27 +35,57 @@ export default function ReportsView() {
     return true;
   };
 
-  const rows = entries.filter(e => inPeriod(e.date));
+  const periodRows = entries.filter(e => inPeriod(e.date));
+  const categoryOptions = Array.from(
+    new Set(periodRows.map(e => (e.category || DEFAULT_CATEGORY).trim()))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const effectiveCategory =
+    selectedCategory !== 'all' && categoryOptions.includes(selectedCategory)
+      ? selectedCategory
+      : 'all';
+
+  const rows =
+    effectiveCategory === 'all'
+      ? periodRows
+      : periodRows.filter(
+          e => (e.category || DEFAULT_CATEGORY).trim() === effectiveCategory
+        );
+
   const inc = r2(rows.filter(e => e.type === 'in').reduce((s, e) => s + e.amount, 0));
   const out = r2(rows.filter(e => e.type === 'out').reduce((s, e) => s + e.amount, 0));
   const netSavings = r2(inc - out);
 
   const k = statTab;
   const tabRows = rows.filter(e => e.type === k);
-  const tot = tabRows.reduce((s, e) => s + e.amount, 0);
+  const tot = r2(tabRows.reduce((s, e) => s + e.amount, 0));
 
-  const byParty: Record<string, number> = {};
-  const byPartySubs: Record<string, Record<string, number>> = {};
+  // Category -> Parties aggregation
+  const byCategory: Record<string, number> = {};
+  const byCatParties: Record<string, Record<string, number>> = {};
+  // Party aggregation (keyed by category + party)
+  const byParty: Record<string, { category: string; party: string; total: number; count: number }> = {};
+
   tabRows.forEach(e => {
-    const name = e.party || 'General';
-    byParty[name] = (byParty[name] || 0) + e.amount;
-    if (e.subAccount) {
-      byPartySubs[name] = byPartySubs[name] || {};
-      byPartySubs[name][e.subAccount] =
-        (byPartySubs[name][e.subAccount] || 0) + e.amount;
+    const catName = (e.category || DEFAULT_CATEGORY).trim();
+    const partyName = (e.party || 'General').trim();
+
+    byCategory[catName] = r2((byCategory[catName] || 0) + e.amount);
+    byCatParties[catName] = byCatParties[catName] || {};
+    byCatParties[catName][partyName] = r2(
+      (byCatParties[catName][partyName] || 0) + e.amount
+    );
+
+    const pKey = `${catName.toLowerCase()}::${partyName.toLowerCase()}`;
+    if (!byParty[pKey]) {
+      byParty[pKey] = { category: catName, party: partyName, total: 0, count: 0 };
     }
+    byParty[pKey].total = r2(byParty[pKey].total + e.amount);
+    byParty[pKey].count += 1;
   });
-  const ent = Object.entries(byParty).sort((a, b) => b[1] - a[1]);
+
+  const catEntries = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
+  const partyEntries = Object.values(byParty).sort((a, b) => b.total - a.total);
 
   // Build trend months
   const now = new Date();
@@ -75,7 +108,12 @@ export default function ReportsView() {
   }
 
   const mt = ms.map(mo => {
-    const r = entries.filter(e => e.date.startsWith(mo));
+    const r = entries.filter(
+      e =>
+        e.date.startsWith(mo) &&
+        (effectiveCategory === 'all' ||
+          (e.category || DEFAULT_CATEGORY).trim() === effectiveCategory)
+    );
     const i = r.filter(e => e.type === 'in').reduce((s, e) => s + e.amount, 0);
     const o = r.filter(e => e.type === 'out').reduce((s, e) => s + e.amount, 0);
     return { mo, i, o };
@@ -100,6 +138,43 @@ export default function ReportsView() {
       />
 
       {period === 'm' && <MonthNav month={month} onShift={shiftMonth} />}
+
+      {/* Optional Category Filter Pills */}
+      {categoryOptions.length > 1 && (
+        <div
+          style={{
+            display: 'flex',
+            gap: 6,
+            overflowX: 'auto',
+            padding: '10px 0 2px',
+            scrollbarWidth: 'none',
+          }}
+        >
+          {['all', ...categoryOptions].map(cat => {
+            const active = effectiveCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                style={{
+                  flexShrink: 0,
+                  padding: '5px 11px',
+                  borderRadius: 16,
+                  fontSize: '.76rem',
+                  fontWeight: 600,
+                  background: active ? 'var(--accent)' : 'var(--card)',
+                  color: active ? '#ffffff' : 'var(--ink)',
+                  border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
+                  cursor: 'pointer',
+                }}
+              >
+                {cat === 'all' ? 'All Categories' : cat}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Summary card */}
       <Card
@@ -144,6 +219,7 @@ export default function ReportsView() {
       <Card style={{ marginTop: 10, padding: '14px 16px' }}>
         <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 10 }}>
           Monthly Cash In vs Cash Out
+          {effectiveCategory !== 'all' ? ` · ${effectiveCategory}` : ''}
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', height: 120 }}>
           {mt.map(x => (
@@ -223,8 +299,8 @@ export default function ReportsView() {
         </div>
       </Card>
 
-      {/* Breakdown by party / reason */}
-      <div style={{ marginTop: 14 }}>
+      {/* Breakdown controls: Cash IN/OUT and By Category / By Party */}
+      <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <Seg
           value={statTab}
           onChange={setStatTab}
@@ -233,19 +309,29 @@ export default function ReportsView() {
             { v: 'out', label: 'Cash OUT', color: 'var(--red)' },
           ]}
         />
+        <Seg
+          value={groupBy}
+          onChange={setGroupBy}
+          options={[
+            { v: 'category', label: 'By Category', color: 'var(--accent)' },
+            { v: 'party', label: 'By Party', color: 'var(--accent)' },
+          ]}
+        />
       </div>
 
-      {ent.length === 0 ? (
+      {tabRows.length === 0 ? (
         <div style={{ textAlign: 'center', color: 'var(--mute)', padding: '32px 0' }}>
           No {k === 'in' ? 'cash in' : 'cash out'} in this period.
         </div>
-      ) : (
-        ent.map(([name, val]) => {
-          const subs = byPartySubs[name]
-            ? Object.entries(byPartySubs[name]).sort((a, b) => b[1] - a[1])
+      ) : groupBy === 'category' ? (
+        catEntries.map(([catName, val]) => {
+          const catParties = byCatParties[catName]
+            ? Object.entries(byCatParties[catName]).sort((a, b) => b[1] - a[1])
             : [];
+          const pct = tot > 0 ? Math.round((val / tot) * 100) : 0;
+
           return (
-            <Card key={name} style={{ marginTop: 8, padding: '12px 14px' }}>
+            <Card key={catName} style={{ marginTop: 8, padding: '12px 14px' }}>
               <div
                 style={{
                   display: 'flex',
@@ -254,7 +340,12 @@ export default function ReportsView() {
                   marginBottom: 6,
                 }}
               >
-                <span style={{ fontWeight: 600, fontSize: '.9rem' }}>{name}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontWeight: 700, fontSize: '.92rem' }}>{catName}</span>
+                  <span style={{ fontSize: '.72rem', color: 'var(--mute)', fontWeight: 600 }}>
+                    {pct}%
+                  </span>
+                </div>
                 <b className="num" style={{ color: k === 'in' ? 'var(--green)' : 'var(--red)' }}>
                   {inr(val)}
                 </b>
@@ -270,24 +361,74 @@ export default function ReportsView() {
                   }}
                 />
               </div>
-              {subs.length > 0 && (
+              {catParties.length > 0 && (
                 <div
                   style={{
-                    marginTop: 7,
-                    fontSize: '.72rem',
+                    marginTop: 8,
+                    fontSize: '.74rem',
                     color: 'var(--mute)',
                     display: 'flex',
                     flexWrap: 'wrap',
                     gap: '4px 10px',
                   }}
                 >
-                  {subs.map(([subName, subVal]) => (
-                    <span key={subName}>
-                      {subName}: <b style={{ color: 'var(--ink)' }}>{inr(subVal)}</b>
+                  {catParties.map(([partyName, partyVal]) => (
+                    <span key={partyName}>
+                      {partyName}: <b style={{ color: 'var(--ink)' }}>{inr(partyVal)}</b>
                     </span>
                   ))}
                 </div>
               )}
+            </Card>
+          );
+        })
+      ) : (
+        partyEntries.map(item => {
+          const pct = tot > 0 ? Math.round((item.total / tot) * 100) : 0;
+          return (
+            <Card key={`${item.category}::${item.party}`} style={{ marginTop: 8, padding: '12px 14px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 6,
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 700, fontSize: '.9rem' }}>{item.party}</span>
+                  <span
+                    style={{
+                      fontSize: '.66rem',
+                      fontWeight: 600,
+                      padding: '1px 6px',
+                      borderRadius: 6,
+                      background: 'rgba(30, 58, 138, 0.08)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    {item.category}
+                  </span>
+                  <span style={{ fontSize: '.72rem', color: 'var(--mute)' }}>
+                    {pct}% · {item.count} {item.count === 1 ? 'entry' : 'entries'}
+                  </span>
+                </div>
+                <b className="num" style={{ color: k === 'in' ? 'var(--green)' : 'var(--red)', flexShrink: 0 }}>
+                  {inr(item.total)}
+                </b>
+              </div>
+              <div style={{ height: 6, borderRadius: 4, background: 'var(--line)', overflow: 'hidden' }}>
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${tot > 0 ? (item.total / tot) * 100 : 0}%`,
+                    background: k === 'in' ? 'var(--green)' : 'var(--red)',
+                    borderRadius: 4,
+                    transition: 'width .4s ease',
+                  }}
+                />
+              </div>
             </Card>
           );
         })

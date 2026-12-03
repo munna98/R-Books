@@ -4,58 +4,59 @@ export interface Entry {
   id: number;
   type: EntryType;
   amount: number;
-  party: string;       // Name / Reason (e.g. "Owner / Myself", "Shakeer", "Tea", "Sales")
-  subAccount?: string; // Optional sub-account name under party ('' = direct parent entry)
+  category: string;    // Parent category name (e.g. "General", "Suppliers", "Customers")
+  party: string;       // Party name under the category (entries belong to parties only)
   account: string;     // 'Cash' | 'Bank'
   date: string;        // ISO date YYYY-MM-DD
   note?: string;
   runningBalance?: number;
 }
 
-export interface SubAccountRecord {
-  party: string;
+export interface CategoryRecord {
   name: string;
-  phone?: string;
 }
 
-export interface SubAccountSummary {
+export interface PartyRecord {
+  category: string;
   name: string;
-  key: string;
-  party: string;
   phone?: string;
-  totalIn: number;
-  totalOut: number;
-  net: number;         // totalOut - totalIn: > 0 means they owe business; < 0 means business owes them
-  count: number;
-  lastDate: string;
-  items: Entry[];
 }
 
 export interface PartySummary {
   name: string;
-  key: string;
+  key: string;          // lowercase party name
+  category: string;
+  categoryKey: string;  // lowercase category name
+  compositeKey: string; // `${categoryKey}::${key}`
   phone?: string;
-  totalIn: number;     // Combined Cash received (direct + all sub-accounts)
-  totalOut: number;    // Combined Cash paid (direct + all sub-accounts)
-  net: number;         // Combined net (totalOut - totalIn)
+  totalIn: number;
+  totalOut: number;
+  net: number;          // totalOut - totalIn: > 0 means they owe business; < 0 means business owes them
   count: number;
   lastDate: string;
   items: Entry[];
-  directIn: number;
-  directOut: number;
-  directNet: number;
-  directItems: Entry[];
-  subAccounts: SubAccountSummary[];
+}
+
+export interface CategorySummary {
+  name: string;
+  key: string;          // lowercase category name
+  totalIn: number;      // Combined Cash received across all parties in this category
+  totalOut: number;     // Combined Cash paid across all parties in this category
+  net: number;          // Combined net (totalOut - totalIn)
+  count: number;        // Total entry count across all parties in this category
+  lastDate: string;
+  parties: PartySummary[];
 }
 
 export interface AppState {
   entries: Entry[];
-  parties: { name: string; phone?: string }[];
-  subAccounts?: SubAccountRecord[];
+  categories: CategoryRecord[];
+  parties: PartyRecord[];
   // Legacy fields kept for seamless migration
-  tx?: any[];
-  loans?: any[];
-  people?: any[];
-  cats?: any;
-  accts?: any[];
+  subAccounts?: unknown[];
+  tx?: unknown[];
+  loans?: unknown[];
+  people?: unknown[];
+  cats?: unknown;
+  accts?: unknown[];
 }

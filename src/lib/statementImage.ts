@@ -3,8 +3,8 @@ import type { Entry } from './types';
 
 export interface StatementImageParams {
   periodLabel: string;
+  categoryFilter: string;
   partyFilter: string;
-  subAccountFilter?: string;
   accountFilter: string;
   typeFilter: string;
   openingBalance: number;
@@ -53,8 +53,8 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
 export function generateStatementCanvas(params: StatementImageParams): HTMLCanvasElement {
   const {
     periodLabel,
+    categoryFilter,
     partyFilter,
-    subAccountFilter,
     accountFilter,
     typeFilter,
     openingBalance,
@@ -74,7 +74,6 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   const padding = 28;
   const contentWidth = width - padding * 2;
 
-  // Layout heights
   const headerHeight = 145;
   const summaryHeight = 120;
   const tableHeaderHeight = 36;
@@ -88,14 +87,13 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
     padding +
     headerHeight +
     summaryHeight +
-    20 + // gap
+    20 +
     tableHeaderHeight +
     tableBodyHeight +
     overflowNoticeHeight +
     footerHeight +
     padding;
 
-  // High-DPI 2x scale for sharp Retina/iPhone display
   const scale = 2;
   const canvas = document.createElement('canvas');
   canvas.width = width * scale;
@@ -107,10 +105,10 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   ctx.scale(scale, scale);
 
   // Background
-  ctx.fillStyle = '#F8FAFC'; // slate-50
+  ctx.fillStyle = '#F8FAFC';
   ctx.fillRect(0, 0, width, totalHeight);
 
-  // Main Card Container with subtle border
+  // Main Card Container
   drawRoundRect(ctx, padding - 10, padding - 10, contentWidth + 20, totalHeight - (padding * 2) + 20, 16);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
@@ -121,22 +119,19 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   let curY = padding;
 
   // --- HEADER SECTION ---
-  // Brand Pill
   drawRoundRect(ctx, padding, curY, 88, 26, 6);
-  ctx.fillStyle = '#1E3A8A'; // Deep Navy
+  ctx.fillStyle = '#1E3A8A';
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('R-BOOKS', padding + 44, curY + 17);
 
-  // Title
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#0F172A'; // Slate-900
+  ctx.fillStyle = '#0F172A';
   ctx.font = '800 22px system-ui, -apple-system, sans-serif';
   ctx.fillText('Financial Statement', padding + 100, curY + 20);
 
-  // Date Tag (top right)
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748B';
   ctx.font = '500 12px system-ui, -apple-system, sans-serif';
@@ -158,19 +153,18 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   ctx.fillText(periodLabel, padding + 60, curY + 22);
 
   const filtersArr: string[] = [];
-  if (partyFilter !== 'all') filtersArr.push(`Main: ${partyFilter}`);
-  if (partyFilter !== 'all' && subAccountFilter && subAccountFilter !== 'all') {
-    filtersArr.push(
-      `Sub: ${subAccountFilter === '__direct__' ? 'Main Account (Direct)' : subAccountFilter}`
-    );
-  }
+  if (categoryFilter !== 'all') filtersArr.push(`Category: ${categoryFilter}`);
+  if (partyFilter !== 'all') filtersArr.push(`Party: ${partyFilter}`);
   if (accountFilter !== 'all') filtersArr.push(`Account: ${accountFilter}`);
   if (typeFilter !== 'all') filtersArr.push(`Type: ${typeFilter.toUpperCase()}`);
-  const filterDesc = filtersArr.length > 0 ? filtersArr.join('  •  ') : 'All Main Accounts  •  All Payment Accounts';
+  const filterDesc =
+    filtersArr.length > 0
+      ? filtersArr.join('  •  ')
+      : 'All Categories  •  All Parties  •  All Payment Accounts';
 
   ctx.fillStyle = '#64748B';
   ctx.font = '500 12px system-ui, -apple-system, sans-serif';
-  ctx.fillText(filterDesc, padding + 14, curY + 41);
+  ctx.fillText(truncateText(ctx, filterDesc, contentWidth - 28), padding + 14, curY + 41);
 
   curY += 70;
 
@@ -220,13 +214,11 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Stat Label
     ctx.textAlign = 'center';
     ctx.fillStyle = '#64748B';
     ctx.font = '700 10px system-ui, -apple-system, sans-serif';
     ctx.fillText(st.label, cardX + cardWidth / 2, curY + 22);
 
-    // Stat Value
     ctx.fillStyle = st.color;
     ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
     ctx.fillText(st.value, cardX + cardWidth / 2, curY + 48);
@@ -251,13 +243,12 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
 
   // --- TRANSACTIONS TABLE HEADER ---
   drawRoundRect(ctx, padding, curY, contentWidth, tableHeaderHeight, 8);
-  ctx.fillStyle = '#0F172A'; // Dark Header
+  ctx.fillStyle = '#0F172A';
   ctx.fill();
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 11px system-ui, -apple-system, sans-serif';
 
-  // Columns: Date (100px), Description (330px), Account (80px), Amount (130px)
   const colDateX = padding + 14;
   const colDescX = padding + 115;
   const colAccX = padding + 440;
@@ -265,7 +256,7 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
 
   ctx.textAlign = 'left';
   ctx.fillText('DATE', colDateX, curY + 22);
-  ctx.fillText('PARTY / PURPOSE', colDescX, curY + 22);
+  ctx.fillText('PARTY / CATEGORY', colDescX, curY + 22);
   ctx.fillText('ACCOUNT', colAccX, curY + 22);
   ctx.textAlign = 'right';
   ctx.fillText('AMOUNT', colAmtX, curY + 22);
@@ -287,7 +278,6 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
         ctx.fillRect(padding, curY, contentWidth, rowHeight);
       }
 
-      // Thin bottom border
       ctx.strokeStyle = '#F1F5F9';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -303,9 +293,9 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
       ctx.font = '600 11px system-ui, -apple-system, sans-serif';
       ctx.fillText(formatDDMMYYYY(entry.date), colDateX, midRowY + 4);
 
-      // 2. Party, Sub-Account & Note
-      const baseParty = entry.party || 'General / Unnamed';
-      const partyText = entry.subAccount ? `${baseParty} • ${entry.subAccount}` : baseParty;
+      // 2. Party, Category & Note
+      const baseParty = entry.party || 'Unnamed';
+      const partyText = entry.category ? `${baseParty} • ${entry.category}` : baseParty;
       ctx.fillStyle = '#0F172A';
       ctx.font = '600 12px system-ui, -apple-system, sans-serif';
 
@@ -373,10 +363,6 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   return canvas;
 }
 
-/**
- * Share the generated statement as a PNG image directly to WhatsApp/native share sheet.
- * Falls back to clipboard copy and image download when Web Share API with files is not available.
- */
 export async function shareStatementImage(params: StatementImageParams): Promise<{
   success: boolean;
   method: 'share' | 'download' | 'clipboard';
@@ -395,7 +381,6 @@ export async function shareStatementImage(params: StatementImageParams): Promise
   const filename = `RBook_Statement_${cleanPeriod}.png`;
   const file = new File([blob], filename, { type: 'image/png' });
 
-  // 1. Try Mobile Web Share API with image file (Native iOS / Android share sheet -> WhatsApp)
   if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({
@@ -405,14 +390,12 @@ export async function shareStatementImage(params: StatementImageParams): Promise
       });
       return { success: true, method: 'share' };
     } catch (err: unknown) {
-      // User cancelled share sheet or share failed
       if ((err as Error)?.name === 'AbortError') {
         return { success: false, method: 'share' };
       }
     }
   }
 
-  // 2. Fallback: Copy image to clipboard for quick paste into WhatsApp Web / desktop
   let clipboardCopied = false;
   if (typeof navigator !== 'undefined' && navigator.clipboard && typeof ClipboardItem !== 'undefined') {
     try {
@@ -425,7 +408,6 @@ export async function shareStatementImage(params: StatementImageParams): Promise
     }
   }
 
-  // 3. Fallback: Trigger download of PNG image
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

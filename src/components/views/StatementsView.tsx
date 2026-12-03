@@ -5,24 +5,21 @@ import {
   Download,
   Share2,
   Calendar,
-  Filter,
   Check,
-  CheckCheck,
-  Printer,
-  Copy,
   ReceiptText,
   SlidersHorizontal,
   X,
   RotateCcw,
   ChevronDown,
+  FolderKanban,
   User,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { formatDDMMYYYY, inr, isoDate, r2 } from '@/lib/store';
+import { formatDDMMYYYY, inr, isoDate } from '@/lib/store';
 import { shareStatementImage } from '@/lib/statementImage';
-import { Card, Seg, Sheet, GrabHandle, PrimaryBtn } from '@/components/ui';
+import { Card, Sheet, GrabHandle, PrimaryBtn } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
-import type { Entry, EntryType } from '@/lib/types';
+import type { Entry } from '@/lib/types';
 
 type DatePreset = 'this_month' | 'last_month' | 'this_year' | 'all' | 'custom';
 type AccountFilter = 'all' | 'Cash' | 'Bank';
@@ -33,51 +30,65 @@ export default function StatementsView({
 }: {
   openEdit: (entry: Entry) => void;
 }) {
-  const { entries, allPartyNames, parties } = useKhata();
+  const { entries, allCategoryNames, parties } = useKhata();
 
   const today = isoDate();
   const currentYear = today.slice(0, 4);
   const currentMonth = today.slice(0, 7);
 
   const [preset, setPreset] = useState<DatePreset>('this_month');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [partyFilter, setPartyFilter] = useState<string>('all');
-  const [subAccountFilter, setSubAccountFilter] = useState<string>('all');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
-  // Custom date range state
   const [customStart, setCustomStart] = useState(currentMonth + '-01');
   const [customEnd, setCustomEnd] = useState(today);
 
   const [isSharing, setIsSharing] = useState(false);
   const [shareSuccess, setShareSuccess] = useState<string | null>(null);
 
-  const selectedPartySummary = useMemo(() => {
-    if (partyFilter === 'all') return undefined;
-    const key = partyFilter.trim().toLowerCase();
-    return parties.find(p => p.key === key);
-  }, [partyFilter, parties]);
+  function handleCategoryFilterChange(nextCat: string) {
+    setCategoryFilter(nextCat);
+    if (nextCat !== 'all' && partyFilter !== 'all') {
+      const stillValid = parties.some(
+        p =>
+          p.categoryKey === nextCat.trim().toLowerCase() &&
+          p.key === partyFilter.trim().toLowerCase()
+      );
+      if (!stillValid) {
+        setPartyFilter('all');
+      }
+    }
+  }
 
-  function handlePartyFilterChange(nextParty: string) {
-    setPartyFilter(nextParty);
-    setSubAccountFilter('all');
+  function handlePartyFilterChange(nextParty: string, resolvedCategory?: string) {
+    const clean = nextParty.trim();
+    if (!clean) {
+      setPartyFilter('all');
+      return;
+    }
+    setPartyFilter(clean);
+    if (resolvedCategory && categoryFilter === 'all') {
+      setCategoryFilter(resolvedCategory);
+    }
   }
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (preset !== 'this_month') count++;
+    if (categoryFilter !== 'all') count++;
     if (partyFilter !== 'all') count++;
-    if (subAccountFilter !== 'all') count++;
     if (accountFilter !== 'all') count++;
     if (typeFilter !== 'all') count++;
     return count;
-  }, [preset, partyFilter, subAccountFilter, accountFilter, typeFilter]);
+  }, [preset, categoryFilter, partyFilter, accountFilter, typeFilter]);
 
   function handleResetFilters() {
     setPreset('this_month');
+    setCategoryFilter('all');
     setPartyFilter('all');
-    setSubAccountFilter('all');
     setAccountFilter('all');
     setTypeFilter('all');
     setCustomStart(currentMonth + '-01');
@@ -92,7 +103,6 @@ export default function StatementsView({
     return `${formatDDMMYYYY(customStart)} - ${formatDDMMYYYY(customEnd)}`;
   }, [preset, customStart, customEnd]);
 
-  // Compute effective start and end dates
   const { startDate, endDate } = useMemo(() => {
     if (preset === 'this_month') {
       return { startDate: currentMonth + '-01', endDate: today };
@@ -116,55 +126,50 @@ export default function StatementsView({
     return { startDate: '', endDate: '' };
   }, [preset, currentMonth, currentYear, today, customStart, customEnd]);
 
-  // Chronologically sorted entries
   const sortedAll = useMemo(
     () => [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id),
     [entries]
   );
 
-  const matchesPartyAndSub = useCallback(
+  const matchesCategoryAndParty = useCallback(
     (e: Entry): boolean => {
+      if (
+        categoryFilter !== 'all' &&
+        (e.category || 'General').trim().toLowerCase() !== categoryFilter.trim().toLowerCase()
+      ) {
+        return false;
+      }
       if (
         partyFilter !== 'all' &&
         e.party.trim().toLowerCase() !== partyFilter.trim().toLowerCase()
       ) {
         return false;
       }
-      if (partyFilter !== 'all' && subAccountFilter !== 'all') {
-        const sub = (e.subAccount || '').trim();
-        if (subAccountFilter === '__direct__') {
-          if (sub !== '') return false;
-        } else if (sub.toLowerCase() !== subAccountFilter.trim().toLowerCase()) {
-          return false;
-        }
-      }
       return true;
     },
-    [partyFilter, subAccountFilter]
+    [categoryFilter, partyFilter]
   );
 
-  // Calculate opening balance before startDate
   const openingBalance = useMemo(() => {
     if (!startDate) return 0;
     return sortedAll
       .filter(e => {
         if (e.date >= startDate) return false;
         if (accountFilter !== 'all' && e.account !== accountFilter) return false;
-        return matchesPartyAndSub(e);
+        return matchesCategoryAndParty(e);
       })
       .reduce((sum, e) => sum + (e.type === 'in' ? e.amount : -e.amount), 0);
-  }, [sortedAll, startDate, accountFilter, matchesPartyAndSub]);
+  }, [sortedAll, startDate, accountFilter, matchesCategoryAndParty]);
 
-  // Filter entries in the period
   const periodEntries = useMemo(() => {
     return sortedAll.filter(e => {
       if (startDate && e.date < startDate) return false;
       if (endDate && e.date > endDate) return false;
       if (accountFilter !== 'all' && e.account !== accountFilter) return false;
       if (typeFilter !== 'all' && e.type !== typeFilter) return false;
-      return matchesPartyAndSub(e);
+      return matchesCategoryAndParty(e);
     });
-  }, [sortedAll, startDate, endDate, accountFilter, typeFilter, matchesPartyAndSub]);
+  }, [sortedAll, startDate, endDate, accountFilter, typeFilter, matchesCategoryAndParty]);
 
   const totalIn = useMemo(
     () => periodEntries.filter(e => e.type === 'in').reduce((s, e) => s + e.amount, 0),
@@ -179,13 +184,12 @@ export default function StatementsView({
   const netPeriod = totalIn - totalOut;
   const closingBalance = openingBalance + netPeriod;
 
-  // Export to CSV
   function handleDownloadCSV() {
-    const headers = ['Date', 'Party / Purpose', 'Sub-Account', 'Account', 'Type', 'Amount (INR)', 'Note'];
+    const headers = ['Date', 'Category', 'Party', 'Account', 'Type', 'Amount (INR)', 'Note'];
     const rows = periodEntries.map(e => [
       formatDDMMYYYY(e.date),
+      `"${(e.category || 'General').replace(/"/g, '""')}"`,
       `"${(e.party || '').replace(/"/g, '""')}"`,
-      `"${(e.subAccount || '').replace(/"/g, '""')}"`,
       e.account,
       e.type === 'in' ? 'Cash IN' : 'Cash OUT',
       e.amount,
@@ -199,28 +203,24 @@ export default function StatementsView({
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
+    const catTag = categoryFilter !== 'all' ? `_${categoryFilter.replace(/\s+/g, '_')}` : '';
     const partyTag = partyFilter !== 'all' ? `_${partyFilter.replace(/\s+/g, '_')}` : '';
-    const subTag =
-      subAccountFilter !== 'all'
-        ? `_${(subAccountFilter === '__direct__' ? 'Direct' : subAccountFilter).replace(/\s+/g, '_')}`
-        : '';
     const startTag = startDate ? formatDDMMYYYY(startDate) : 'all';
     const endTag = endDate ? formatDDMMYYYY(endDate) : formatDDMMYYYY(today);
-    link.setAttribute('download', `RBook_Statement${partyTag}${subTag}_${startTag}_to_${endTag}.csv`);
+    link.setAttribute('download', `RBook_Statement${catTag}${partyTag}_${startTag}_to_${endTag}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   }
 
-  // Share statement as an image directly to WhatsApp / Native Share sheet
   async function handleShareImage() {
     if (isSharing) return;
     setIsSharing(true);
     try {
       const res = await shareStatementImage({
         periodLabel: presetLabel,
+        categoryFilter,
         partyFilter,
-        subAccountFilter,
         accountFilter,
         typeFilter,
         openingBalance,
@@ -318,7 +318,7 @@ export default function StatementsView({
         </div>
       </div>
 
-      {/* Mobile-Friendly Quick Filter Chips Bar */}
+      {/* Quick Filter Chips Bar */}
       <div
         style={{
           display: 'flex',
@@ -332,7 +332,6 @@ export default function StatementsView({
           WebkitOverflowScrolling: 'touch',
         }}
       >
-        {/* Main Filter Button */}
         <button
           type="button"
           onClick={() => setFilterSheetOpen(true)}
@@ -399,6 +398,42 @@ export default function StatementsView({
           <ChevronDown size={13} style={{ opacity: 0.6 }} />
         </button>
 
+        {/* Category Filter Pill */}
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            padding: '7px 11px',
+            borderRadius: 20,
+            background: categoryFilter !== 'all' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
+            color: categoryFilter !== 'all' ? 'var(--accent)' : 'var(--ink)',
+            border: `1.5px solid ${categoryFilter !== 'all' ? 'var(--accent)' : 'var(--line)'}`,
+            fontSize: '.78rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
+          }}
+          onClick={() => setFilterSheetOpen(true)}
+        >
+          <FolderKanban size={13} />
+          <span>{categoryFilter === 'all' ? 'All Categories' : categoryFilter}</span>
+          {categoryFilter !== 'all' ? (
+            <span
+              onClick={e => {
+                e.stopPropagation();
+                handleCategoryFilterChange('all');
+              }}
+              style={{ marginLeft: 2, display: 'inline-flex', alignItems: 'center' }}
+            >
+              <X size={13} />
+            </span>
+          ) : (
+            <ChevronDown size={13} style={{ opacity: 0.6 }} />
+          )}
+        </div>
+
         {/* Party Filter Pill */}
         <div
           style={{
@@ -424,13 +459,9 @@ export default function StatementsView({
             <span
               onClick={e => {
                 e.stopPropagation();
-                handlePartyFilterChange('all');
+                setPartyFilter('all');
               }}
-              style={{
-                marginLeft: 2,
-                display: 'inline-flex',
-                alignItems: 'center',
-              }}
+              style={{ marginLeft: 2, display: 'inline-flex', alignItems: 'center' }}
             >
               <X size={13} />
             </span>
@@ -439,39 +470,7 @@ export default function StatementsView({
           )}
         </div>
 
-        {/* Sub-Account Filter Pill (shown when selected Party has sub-accounts) */}
-        {selectedPartySummary && selectedPartySummary.subAccounts.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setFilterSheetOpen(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              padding: '7px 11px',
-              borderRadius: 20,
-              background: subAccountFilter !== 'all' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
-              color: subAccountFilter !== 'all' ? 'var(--accent)' : 'var(--ink)',
-              border: `1.5px solid ${subAccountFilter !== 'all' ? 'var(--accent)' : 'var(--line)'}`,
-              fontSize: '.78rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              flexShrink: 0,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <span>
-              {subAccountFilter === 'all'
-                ? 'All Sub-Accounts'
-                : subAccountFilter === '__direct__'
-                ? 'Direct Only'
-                : subAccountFilter}
-            </span>
-            <ChevronDown size={13} style={{ opacity: 0.6 }} />
-          </button>
-        )}
-
-        {/* Account Filter Pill (Tap to cycle: All -> Cash -> Bank -> All) */}
+        {/* Account Filter Pill */}
         <button
           type="button"
           onClick={() => {
@@ -504,7 +503,7 @@ export default function StatementsView({
           </span>
         </button>
 
-        {/* Type Filter Pill (Tap to cycle: All -> IN -> OUT -> All) */}
+        {/* Type Filter Pill */}
         <button
           type="button"
           onClick={() => {
@@ -673,7 +672,7 @@ export default function StatementsView({
           <ReceiptText size={36} strokeWidth={1.5} style={{ margin: '0 auto 8px', opacity: 0.6 }} />
           <div style={{ fontWeight: 600 }}>No entries found for this statement period.</div>
           <div style={{ fontSize: '.8rem', marginTop: 4 }}>
-            Try changing the date range or account filter above.
+            Try changing the date range, category, or party filter above.
           </div>
         </Card>
       ) : (
@@ -698,7 +697,7 @@ export default function StatementsView({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 600, fontSize: '.9rem' }}>{e.party}</span>
-                    {e.subAccount && (
+                    {e.category && (
                       <span
                         style={{
                           fontSize: '.66rem',
@@ -709,7 +708,7 @@ export default function StatementsView({
                           color: 'var(--accent)',
                         }}
                       >
-                        {e.subAccount}
+                        {e.category}
                       </span>
                     )}
                     <span
@@ -900,7 +899,50 @@ export default function StatementsView({
           )}
         </div>
 
-        {/* 2. Party Filter Section with Searchable Combobox */}
+        {/* 2. Category Filter Section */}
+        <div style={{ marginBottom: 14 }}>
+          <div
+            style={{
+              fontSize: '.78rem',
+              fontWeight: 700,
+              color: 'var(--mute)',
+              marginBottom: 8,
+              textTransform: 'uppercase',
+              letterSpacing: '.4px',
+            }}
+          >
+            Category
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {[
+              { v: 'all', label: 'All Categories' },
+              ...allCategoryNames.map(c => ({ v: c, label: c })),
+            ].map(opt => {
+              const isActive = categoryFilter.toLowerCase() === opt.v.toLowerCase();
+              return (
+                <button
+                  key={opt.v}
+                  type="button"
+                  onClick={() => handleCategoryFilterChange(opt.v)}
+                  style={{
+                    padding: '6px 11px',
+                    borderRadius: 16,
+                    fontSize: '.78rem',
+                    fontWeight: 600,
+                    background: isActive ? 'var(--accent)' : 'var(--bg)',
+                    color: isActive ? '#ffffff' : 'var(--ink)',
+                    border: `1.5px solid ${isActive ? 'var(--accent)' : 'var(--line)'}`,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 3. Party Filter Section */}
         <div style={{ marginBottom: 16 }}>
           <div
             style={{
@@ -919,12 +961,12 @@ export default function StatementsView({
                 letterSpacing: '.4px',
               }}
             >
-              Main Account
+              Party
             </div>
             {partyFilter !== 'all' && (
               <button
                 type="button"
-                onClick={() => handlePartyFilterChange('all')}
+                onClick={() => setPartyFilter('all')}
                 style={{
                   background: 'none',
                   border: 0,
@@ -940,64 +982,19 @@ export default function StatementsView({
           </div>
           <PartyCombobox
             value={partyFilter === 'all' ? '' : partyFilter}
-            onChange={val => handlePartyFilterChange(val.trim() ? val : 'all')}
+            selectedCategory={categoryFilter === 'all' ? '' : categoryFilter}
+            onChange={(val, resolvedCat) => handlePartyFilterChange(val, resolvedCat)}
             parties={parties}
-            allPartyNames={allPartyNames}
-            placeholder="Search Main Account or phone (empty for all)..."
+            allowCreate={false}
+            placeholder={
+              categoryFilter === 'all'
+                ? 'Search Party or phone (empty for all)...'
+                : `Search Party in ${categoryFilter}...`
+            }
           />
-
-          {/* 2b. Sub-Account Filter Section (shown when selected Main Account has sub-accounts) */}
-          {selectedPartySummary && selectedPartySummary.subAccounts.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div
-                style={{
-                  fontSize: '.72rem',
-                  fontWeight: 700,
-                  color: 'var(--mute)',
-                  marginBottom: 6,
-                  textTransform: 'uppercase',
-                  letterSpacing: '.4px',
-                }}
-              >
-                Sub-Account
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {[
-                  { v: 'all', label: 'All (Combined)' },
-                  { v: '__direct__', label: 'Main Account (Direct)' },
-                  ...selectedPartySummary.subAccounts.map(sub => ({
-                    v: sub.name,
-                    label: sub.name,
-                  })),
-                ].map(opt => {
-                  const isActive =
-                    subAccountFilter.toLowerCase() === opt.v.toLowerCase();
-                  return (
-                    <button
-                      key={opt.v}
-                      type="button"
-                      onClick={() => setSubAccountFilter(opt.v)}
-                      style={{
-                        padding: '6px 11px',
-                        borderRadius: 16,
-                        fontSize: '.78rem',
-                        fontWeight: 600,
-                        background: isActive ? 'var(--accent)' : 'var(--bg)',
-                        color: isActive ? '#ffffff' : 'var(--ink)',
-                        border: `1.5px solid ${isActive ? 'var(--accent)' : 'var(--line)'}`,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* 3. Account Filter Section */}
+        {/* 4. Payment Account Filter Section */}
         <div style={{ marginBottom: 16 }}>
           <div
             style={{
@@ -1040,7 +1037,7 @@ export default function StatementsView({
           </div>
         </div>
 
-        {/* 4. Type Filter Section */}
+        {/* 5. Type Filter Section */}
         <div style={{ marginBottom: 20 }}>
           <div
             style={{

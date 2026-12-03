@@ -19,23 +19,23 @@ export default function App() {
   // Unified Entry Sheet state
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetType, setSheetType] = useState<EntryType>('in');
+  const [sheetCategory, setSheetCategory] = useState<string>('');
   const [sheetParty, setSheetParty] = useState<string>('');
-  const [sheetSubAccount, setSheetSubAccount] = useState<string>('');
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
 
-  const openAdd = (type: EntryType = 'in', party = '', subAccount = '') => {
+  const openAdd = (type: EntryType = 'in', category = '', party = '') => {
     setEditEntry(null);
     setSheetType(type);
+    setSheetCategory(category);
     setSheetParty(party);
-    setSheetSubAccount(subAccount);
     setSheetOpen(true);
   };
 
   const openEdit = (entry: Entry) => {
     setEditEntry(entry);
     setSheetType(entry.type);
+    setSheetCategory(entry.category);
     setSheetParty(entry.party);
-    setSheetSubAccount(entry.subAccount || '');
     setSheetOpen(true);
   };
 
@@ -91,8 +91,8 @@ export default function App() {
       <AddEntrySheet
         open={sheetOpen}
         initialType={sheetType}
+        initialCategory={sheetCategory}
         initialParty={sheetParty}
-        initialSubAccount={sheetSubAccount}
         editEntry={editEntry}
         onClose={() => setSheetOpen(false)}
       />

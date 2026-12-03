@@ -7,70 +7,56 @@ import { inr } from '@/lib/store';
 
 interface PartyComboboxProps {
   value: string;
-  onChange: (value: string) => void;
+  selectedCategory?: string;
+  onChange: (partyName: string, resolvedCategory?: string) => void;
   parties?: PartySummary[];
-  allPartyNames?: string[];
   placeholder?: string;
   autoFocus?: boolean;
+  allowCreate?: boolean;
 }
 
 export default function PartyCombobox({
   value,
+  selectedCategory = '',
   onChange,
   parties = [],
-  allPartyNames = [],
-  placeholder = 'Select or search Main Account...',
+  placeholder = 'Select or search Party...',
   autoFocus = false,
+  allowCreate = true,
 }: PartyComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [query, setQuery] = useState(value);
+  const [draft, setDraft] = useState<string | null>(null);
   const [highlightIndex, setHighlightIndex] = useState<number>(-1);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Sync internal query when value prop changes externally
-  useEffect(() => {
-    setQuery(value);
-  }, [value]);
+  const query = draft !== null ? draft : value;
+  const cleanCat = selectedCategory.trim().toLowerCase();
 
-  // Merge party data: build lookup from parties summary
-  const partyMap = useMemo(() => {
-    const map = new Map<string, PartySummary>();
-    parties.forEach(p => {
-      map.set(p.name.trim().toLowerCase(), p);
-    });
-    return map;
-  }, [parties]);
-
-  // Unique list of all available party names
-  const partyList = useMemo(() => {
-    const set = new Set<string>();
-    // Priority order: parties with summary first
-    parties.forEach(p => set.add(p.name.trim()));
-    allPartyNames.forEach(name => set.add(name.trim()));
-    return Array.from(set).filter(Boolean);
-  }, [parties, allPartyNames]);
+  // Parties scoped to selectedCategory if provided, otherwise all parties
+  const scopedParties = useMemo(() => {
+    if (!cleanCat) return parties;
+    return parties.filter(p => p.categoryKey === cleanCat);
+  }, [parties, cleanCat]);
 
   // Filtered list based on search query
   const filteredParties = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return partyList;
-    return partyList.filter(name => {
-      if (name.toLowerCase().includes(q)) return true;
-      const p = partyMap.get(name.toLowerCase());
-      if (p?.phone && p.phone.includes(q)) return true;
+    if (!q) return scopedParties;
+    return scopedParties.filter(p => {
+      if (p.name.toLowerCase().includes(q)) return true;
+      if (p.category.toLowerCase().includes(q)) return true;
+      if (p.phone && p.phone.includes(q)) return true;
       return false;
     });
-  }, [partyList, query, partyMap]);
+  }, [scopedParties, query]);
 
-  // Check if current typed query is already an exact match
   const exactMatchExists = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return partyList.some(name => name.toLowerCase() === q);
-  }, [partyList, query]);
+    return scopedParties.some(p => p.key === q);
+  }, [scopedParties, query]);
 
-  // Close dropdown when clicking outside
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (
@@ -78,9 +64,23 @@ export default function PartyCombobox({
         !containerRef.current.contains(e.target as Node)
       ) {
         setIsOpen(false);
-        // If query was modified without selecting, propagate it
-        if (query.trim() !== value) {
-          onChange(query.trim());
+        if (draft !== null) {
+          const trimmed = draft.trim();
+          setDraft(null);
+          if (trimmed !== value) {
+            if (!trimmed) {
+              onChange('', undefined);
+            } else {
+              const match = scopedParties.find(p => p.key === trimmed.toLowerCase());
+              if (match) {
+                onChange(match.name, match.category);
+              } else if (allowCreate) {
+                onChange(trimmed, selectedCategory || undefined);
+              } else {
+                onChange(trimmed, selectedCategory || undefined);
+              }
+            }
+          }
         }
       }
     }
@@ -89,25 +89,26 @@ export default function PartyCombobox({
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [query, value, onChange]);
+  }, [draft, value, onChange, allowCreate, scopedParties, selectedCategory]);
 
-  function handleSelect(name: string) {
+  function handleSelect(name: string, resolvedCategory?: string) {
     const clean = name.trim();
-    setQuery(clean);
-    onChange(clean);
+    setDraft(null);
+    onChange(clean, resolvedCategory);
     setIsOpen(false);
     setHighlightIndex(-1);
   }
 
   function handleClear(e: React.MouseEvent) {
     e.stopPropagation();
-    setQuery('');
-    onChange('');
+    setDraft('');
+    onChange('', undefined);
     setIsOpen(true);
     inputRef.current?.focus();
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    const canCreateOption = allowCreate && !exactMatchExists && query.trim().length > 0;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (!isOpen) {
@@ -115,7 +116,7 @@ export default function PartyCombobox({
         return;
       }
       setHighlightIndex(prev => {
-        const max = filteredParties.length + (!exactMatchExists && query.trim() ? 0 : -1);
+        const max = filteredParties.length + (canCreateOption ? 0 : -1);
         return prev < max ? prev + 1 : 0;
       });
     } else if (e.key === 'ArrowUp') {
@@ -129,9 +130,13 @@ export default function PartyCombobox({
       if (isOpen) {
         e.preventDefault();
         if (highlightIndex >= 0 && highlightIndex < filteredParties.length) {
-          handleSelect(filteredParties[highlightIndex]);
-        } else if (query.trim()) {
-          handleSelect(query.trim());
+          const picked = filteredParties[highlightIndex];
+          handleSelect(picked.name, picked.category);
+        } else if (query.trim() && allowCreate) {
+          handleSelect(query.trim(), selectedCategory || undefined);
+        } else if (filteredParties.length === 1) {
+          const picked = filteredParties[0];
+          handleSelect(picked.name, picked.category);
         }
       }
     } else if (e.key === 'Escape') {
@@ -179,7 +184,7 @@ export default function PartyCombobox({
           placeholder={placeholder}
           onFocus={() => setIsOpen(true)}
           onChange={e => {
-            setQuery(e.target.value);
+            setDraft(e.target.value);
             setIsOpen(true);
             setHighlightIndex(-1);
           }}
@@ -261,9 +266,9 @@ export default function PartyCombobox({
           }}
         >
           {/* Option to add custom typed party if not exact match */}
-          {!exactMatchExists && query.trim().length > 0 && (
+          {allowCreate && !exactMatchExists && query.trim().length > 0 && (
             <div
-              onClick={() => handleSelect(query.trim())}
+              onClick={() => handleSelect(query.trim(), selectedCategory || undefined)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -282,12 +287,15 @@ export default function PartyCombobox({
               }}
             >
               <Plus size={16} />
-              <span>Create &quot;{query.trim()}&quot; (New Main Account)</span>
+              <span>
+                Create &quot;{query.trim()}&quot;
+                {selectedCategory.trim() ? ` under ${selectedCategory.trim()}` : ' (New Party)'}
+              </span>
             </div>
           )}
 
-          {/* List of existing Main Accounts */}
-          {filteredParties.length === 0 && exactMatchExists ? (
+          {/* List of existing Parties */}
+          {filteredParties.length === 0 ? (
             <div
               style={{
                 padding: '14px 12px',
@@ -296,18 +304,21 @@ export default function PartyCombobox({
                 color: 'var(--mute)',
               }}
             >
-              No Main Accounts found
+              {selectedCategory.trim()
+                ? `No parties in "${selectedCategory.trim()}" yet`
+                : 'No parties found'}
             </div>
           ) : (
-            filteredParties.map((name, idx) => {
-              const p = partyMap.get(name.toLowerCase());
-              const isSelected = value.trim().toLowerCase() === name.toLowerCase();
+            filteredParties.map((p, idx) => {
+              const isSelected =
+                value.trim().toLowerCase() === p.key &&
+                (!cleanCat || p.categoryKey === cleanCat);
               const isHighlighted = highlightIndex === idx;
 
               return (
                 <div
-                  key={name}
-                  onClick={() => handleSelect(name)}
+                  key={p.compositeKey}
+                  onClick={() => handleSelect(p.name, p.category)}
                   onMouseEnter={() => setHighlightIndex(idx)}
                   style={{
                     display: 'flex',
@@ -326,16 +337,16 @@ export default function PartyCombobox({
                   }}
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <span
                         style={{
                           fontWeight: isSelected ? 700 : 500,
                           fontSize: '.9rem',
                         }}
                       >
-                        {name}
+                        {p.name}
                       </span>
-                      {name.toLowerCase().includes('owner') && (
+                      {p.key.includes('owner') && (
                         <span
                           style={{
                             fontSize: '.68rem',
@@ -349,7 +360,7 @@ export default function PartyCombobox({
                           Owner
                         </span>
                       )}
-                      {p && p.subAccounts.length > 0 && (
+                      {!cleanCat && (
                         <span
                           style={{
                             fontSize: '.65rem',
@@ -361,11 +372,11 @@ export default function PartyCombobox({
                             border: '1px solid var(--line)',
                           }}
                         >
-                          {p.subAccounts.length} sub
+                          {p.category}
                         </span>
                       )}
                     </div>
-                    {p?.phone && (
+                    {p.phone && (
                       <span style={{ fontSize: '.75rem', color: 'var(--mute)' }}>
                         {p.phone}
                       </span>
@@ -373,7 +384,7 @@ export default function PartyCombobox({
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {p && Math.abs(p.net) > 0.005 && (
+                    {Math.abs(p.net) > 0.005 && (
                       <span
                         style={{
                           fontSize: '.75rem',

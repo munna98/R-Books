@@ -13,10 +13,9 @@ import { Card } from '@/components/ui';
 import type { Entry, EntryType } from '@/lib/types';
 
 export default function HomeView({
-  openAdd,
   openEdit,
 }: {
-  openAdd: (type: EntryType, party?: string, subAccount?: string) => void;
+  openAdd?: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
 }) {
   const {
@@ -37,7 +36,7 @@ export default function HomeView({
         const q = search.toLowerCase();
         return (
           e.party.toLowerCase().includes(q) ||
-          (e.subAccount && e.subAccount.toLowerCase().includes(q)) ||
+          (e.category && e.category.toLowerCase().includes(q)) ||
           (e.note && e.note.toLowerCase().includes(q))
         );
       }
@@ -167,7 +166,7 @@ export default function HomeView({
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search party, reason, or note..."
+            placeholder="Search category, party, or note..."
             style={{
               width: '100%',
               padding: '8px 12px 8px 34px',
@@ -239,7 +238,7 @@ export default function HomeView({
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span style={{ fontWeight: 600, fontSize: '.92rem' }}>{e.party}</span>
-                            {e.subAccount && (
+                            {e.category && (
                               <span
                                 style={{
                                   fontSize: '.68rem',
@@ -250,7 +249,7 @@ export default function HomeView({
                                   color: 'var(--accent)',
                                 }}
                               >
-                                {e.subAccount}
+                                {e.category}
                               </span>
                             )}
                             <span

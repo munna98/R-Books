@@ -1,36 +1,35 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { Entry, EntryType, SubAccountRecord } from './types';
+import { CategoryRecord, Entry, EntryType, PartyRecord } from './types';
 
 export const RBOOK_TABLES = {
-  ENTRIES: 'rbook_entries',
+  CATEGORIES: 'rbook_categories',
   PARTIES: 'rbook_parties',
-  SUB_ACCOUNTS: 'rbook_sub_accounts',
+  ENTRIES: 'rbook_entries',
 } as const;
 
-export interface DbEntryRow {
+export interface DbCategoryRow {
   id: number;
-  type: EntryType;
-  amount: number;
-  party: string;
-  sub_account?: string | null;
-  account: string;
-  date: string;
-  note: string | null;
+  name: string;
   created_at?: string;
 }
 
 export interface DbPartyRow {
   id: number;
+  category_name: string;
   name: string;
   phone: string | null;
   created_at?: string;
 }
 
-export interface DbSubAccountRow {
+export interface DbEntryRow {
   id: number;
-  party_name: string;
-  name: string;
-  phone: string | null;
+  type: EntryType;
+  amount: number;
+  category: string;
+  party: string;
+  account: string;
+  date: string;
+  note: string | null;
   created_at?: string;
 }
 
@@ -56,7 +55,43 @@ if (isSupabaseConfigured) {
 
 export const supabase = client;
 
-// Supabase API Helper functions for rbook_entries and rbook_parties
+export async function fetchCategoriesFromDb(): Promise<CategoryRecord[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from(RBOOK_TABLES.CATEGORIES)
+    .select('name')
+    .order('name', { ascending: true });
+
+  if (error) {
+    console.error('Error fetching rbook_categories from Supabase:', error.message);
+    throw error;
+  }
+
+  return (data || []).map((row: { name: string }) => ({
+    name: row.name,
+  }));
+}
+
+export async function fetchPartiesFromDb(): Promise<PartyRecord[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from(RBOOK_TABLES.PARTIES)
+    .select('category_name, name, phone')
+    .order('name', { ascending: true });
+
+  if (error) {
+    console.error('Error fetching rbook_parties from Supabase:', error.message);
+    throw error;
+  }
+
+  return (data || []).map((row: { category_name: string; name: string; phone: string | null }) => ({
+    category: row.category_name,
+    name: row.name,
+    phone: row.phone || '',
+  }));
+}
 
 export async function fetchEntriesFromDb(): Promise<Entry[]> {
   if (!supabase) return [];
@@ -76,52 +111,97 @@ export async function fetchEntriesFromDb(): Promise<Entry[]> {
     id: Number(row.id),
     type: row.type,
     amount: Number(row.amount),
+    category: (row.category || 'General').trim(),
     party: row.party,
-    subAccount: (row.sub_account || '').trim(),
     account: row.account || 'Cash',
     date: row.date,
     note: row.note || '',
   }));
 }
 
-export async function fetchPartiesFromDb(): Promise<{ name: string; phone?: string }[]> {
-  if (!supabase) return [];
+export async function upsertCategoryInDb(name: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase client is not configured');
 
-  const { data, error } = await supabase
-    .from(RBOOK_TABLES.PARTIES)
-    .select('name, phone')
-    .order('name', { ascending: true });
+  const trimmed = name.trim();
+  if (!trimmed) return;
+
+  const { error } = await supabase
+    .from(RBOOK_TABLES.CATEGORIES)
+    .upsert(
+      {
+        name: trimmed,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'name' }
+    );
 
   if (error) {
-    console.error('Error fetching rbook_parties from Supabase:', error.message);
+    console.error('Error upserting into rbook_categories:', error.message);
     throw error;
   }
-
-  return (data || []).map((row: { name: string; phone: string | null }) => ({
-    name: row.name,
-    phone: row.phone || '',
-  }));
 }
 
-export async function fetchSubAccountsFromDb(): Promise<SubAccountRecord[]> {
-  if (!supabase) return [];
+export async function deleteCategoryFromDb(name: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase client is not configured');
 
-  const { data, error } = await supabase
-    .from(RBOOK_TABLES.SUB_ACCOUNTS)
-    .select('party_name, name, phone')
-    .order('name', { ascending: true });
+  const { error } = await supabase
+    .from(RBOOK_TABLES.CATEGORIES)
+    .delete()
+    .eq('name', name.trim());
 
   if (error) {
-    // Allow app to keep running if DB hasn't run the sub-accounts migration yet
-    console.warn('Could not fetch rbook_sub_accounts from Supabase:', error.message);
-    return [];
+    console.error(`Error deleting from rbook_categories name ${name}:`, error.message);
+    throw error;
   }
+}
 
-  return (data || []).map((row: { party_name: string; name: string; phone: string | null }) => ({
-    party: row.party_name,
-    name: row.name,
-    phone: row.phone || '',
-  }));
+export async function upsertPartyInDb(
+  category: string,
+  name: string,
+  phone = ''
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase client is not configured');
+
+  const cleanCategory = category.trim() || 'General';
+  const cleanName = name.trim();
+  if (!cleanName) return;
+
+  await upsertCategoryInDb(cleanCategory);
+
+  const { error } = await supabase
+    .from(RBOOK_TABLES.PARTIES)
+    .upsert(
+      {
+        category_name: cleanCategory,
+        name: cleanName,
+        phone: phone.trim(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'category_name,name' }
+    );
+
+  if (error) {
+    console.error('Error upserting into rbook_parties:', error.message);
+    throw error;
+  }
+}
+
+export async function deletePartyFromDb(category: string, name: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase client is not configured');
+
+  const cleanCategory = category.trim();
+  const cleanName = name.trim();
+
+  const { error } = await supabase
+    .from(RBOOK_TABLES.PARTIES)
+    .delete()
+    .eq('category_name', cleanCategory)
+    .eq('name', cleanName);
+
+  if (error) {
+    console.error(`Error deleting from rbook_parties ${cleanCategory}/${cleanName}:`, error.message);
+    throw error;
+  }
 }
 
 export async function insertEntryIntoDb(
@@ -129,18 +209,19 @@ export async function insertEntryIntoDb(
 ): Promise<Entry> {
   if (!supabase) throw new Error('Supabase client is not configured');
 
-  const cleanSub = (entry.subAccount || '').trim();
-  const payload: Record<string, unknown> = {
+  const cleanCategory = entry.category.trim() || 'General';
+  const cleanParty = entry.party.trim();
+  if (!cleanParty) throw new Error('Party is required for an entry');
+
+  const payload = {
     type: entry.type,
     amount: entry.amount,
-    party: entry.party.trim(),
+    category: cleanCategory,
+    party: cleanParty,
     account: entry.account || 'Cash',
     date: entry.date,
     note: entry.note || '',
   };
-  if (cleanSub) {
-    payload.sub_account = cleanSub;
-  }
 
   const { data, error } = await supabase
     .from(RBOOK_TABLES.ENTRIES)
@@ -158,8 +239,8 @@ export async function insertEntryIntoDb(
     id: Number(row.id),
     type: row.type,
     amount: Number(row.amount),
+    category: row.category,
     party: row.party,
-    subAccount: (row.sub_account || '').trim(),
     account: row.account,
     date: row.date,
     note: row.note || '',
@@ -175,8 +256,8 @@ export async function updateEntryInDb(
   const updatePayload: Record<string, unknown> = {};
   if (fields.type !== undefined) updatePayload.type = fields.type;
   if (fields.amount !== undefined) updatePayload.amount = fields.amount;
+  if (fields.category !== undefined) updatePayload.category = fields.category.trim() || 'General';
   if (fields.party !== undefined) updatePayload.party = fields.party.trim();
-  if (fields.subAccount !== undefined) updatePayload.sub_account = fields.subAccount.trim();
   if (fields.account !== undefined) updatePayload.account = fields.account;
   if (fields.date !== undefined) updatePayload.date = fields.date;
   if (fields.note !== undefined) updatePayload.note = fields.note;
@@ -203,101 +284,6 @@ export async function deleteEntryFromDb(id: number): Promise<void> {
 
   if (error) {
     console.error(`Error deleting from rbook_entries id ${id}:`, error.message);
-    throw error;
-  }
-}
-
-export async function upsertPartyInDb(name: string, phone = ''): Promise<void> {
-  if (!supabase) throw new Error('Supabase client is not configured');
-
-  const trimmed = name.trim();
-  if (!trimmed) return;
-
-  const { error } = await supabase
-    .from(RBOOK_TABLES.PARTIES)
-    .upsert(
-      {
-        name: trimmed,
-        phone: phone.trim(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'name' }
-    );
-
-  if (error) {
-    console.error('Error upserting into rbook_parties:', error.message);
-    throw error;
-  }
-}
-
-export async function deletePartyFromDb(name: string): Promise<void> {
-  if (!supabase) throw new Error('Supabase client is not configured');
-
-  const { error } = await supabase
-    .from(RBOOK_TABLES.PARTIES)
-    .delete()
-    .eq('name', name.trim());
-
-  if (error) {
-    console.error(`Error deleting from rbook_parties name ${name}:`, error.message);
-    throw error;
-  }
-}
-
-export async function upsertSubAccountInDb(
-  party: string,
-  name: string,
-  phone = ''
-): Promise<void> {
-  if (!supabase) throw new Error('Supabase client is not configured');
-
-  const cleanParty = party.trim();
-  const cleanName = name.trim();
-  if (!cleanParty || !cleanName) return;
-
-  const { error } = await supabase
-    .from(RBOOK_TABLES.SUB_ACCOUNTS)
-    .upsert(
-      {
-        party_name: cleanParty,
-        name: cleanName,
-        phone: phone.trim(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'party_name,name' }
-    );
-
-  if (error) {
-    console.error('Error upserting into rbook_sub_accounts:', error.message);
-    throw error;
-  }
-}
-
-export async function deleteSubAccountFromDb(party: string, name: string): Promise<void> {
-  if (!supabase) throw new Error('Supabase client is not configured');
-
-  const cleanParty = party.trim();
-  const cleanName = name.trim();
-
-  const { error: entriesError } = await supabase
-    .from(RBOOK_TABLES.ENTRIES)
-    .delete()
-    .eq('party', cleanParty)
-    .eq('sub_account', cleanName);
-
-  if (entriesError) {
-    console.error(`Error deleting entries for sub-account ${cleanParty}/${cleanName}:`, entriesError.message);
-    throw entriesError;
-  }
-
-  const { error } = await supabase
-    .from(RBOOK_TABLES.SUB_ACCOUNTS)
-    .delete()
-    .eq('party_name', cleanParty)
-    .eq('name', cleanName);
-
-  if (error) {
-    console.error(`Error deleting sub-account ${cleanParty}/${cleanName}:`, error.message);
     throw error;
   }
 }

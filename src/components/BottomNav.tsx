@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Home, PieChart, Users, ReceiptText, Plus, type LucideIcon } from 'lucide-react';
+import { Home, PieChart, FolderKanban, ReceiptText, Plus, type LucideIcon } from 'lucide-react';
 import { View } from '@/app/page';
 
 interface NavItem {
@@ -12,7 +12,7 @@ interface NavItem {
 
 const LEFT_ITEMS: NavItem[] = [
   { v: 'home', icon: Home, label: 'Home' },
-  { v: 'loans', icon: Users, label: 'Parties' },
+  { v: 'loans', icon: FolderKanban, label: 'Categories' },
 ];
 
 const RIGHT_ITEMS: NavItem[] = [

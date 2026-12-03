@@ -1,11 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  Building2,
   Check,
   ChevronDown,
-  FolderTree,
+  FolderKanban,
   Phone,
   Plus,
   Search,
@@ -15,29 +14,57 @@ import { useKhata } from '@/context/KhataContext';
 import { GrabHandle, PrimaryBtn, Seg, Sheet } from '@/components/ui';
 import { isoDate } from '@/lib/store';
 
-export type AccountCreateMode = 'main' | 'sub';
+export type LedgerCreateMode = 'category' | 'party';
 
 export default function AddPartySheet({
   open,
-  initialMode = 'main',
-  initialParentParty = '',
+  initialMode = 'category',
+  initialCategory = '',
   onClose,
 }: {
   open: boolean;
-  initialMode?: AccountCreateMode;
-  initialParentParty?: string;
+  initialMode?: LedgerCreateMode;
+  initialCategory?: string;
   onClose: () => void;
 }) {
-  const { addParty, addSubAccount, addEntry, parties } = useKhata();
+  const formKey = open
+    ? `open-${initialMode}-${initialCategory}`
+    : 'closed';
 
-  const resolvedInitMode: AccountCreateMode = initialParentParty.trim()
-    ? 'sub'
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <GrabHandle />
+      <AddPartySheetForm
+        key={formKey}
+        initialMode={initialMode}
+        initialCategory={initialCategory}
+        onClose={onClose}
+      />
+    </Sheet>
+  );
+}
+
+function AddPartySheetForm({
+  initialMode,
+  initialCategory,
+  onClose,
+}: {
+  initialMode: LedgerCreateMode;
+  initialCategory: string;
+  onClose: () => void;
+}) {
+  const { addCategory, addParty, addEntry, categories } = useKhata();
+
+  const resolvedInitMode: LedgerCreateMode = initialCategory.trim()
+    ? 'party'
     : initialMode;
 
-  const [mode, setMode] = useState<AccountCreateMode>(resolvedInitMode);
-  const [parentParty, setParentParty] = useState(initialParentParty);
-  const [parentPickerOpen, setParentPickerOpen] = useState(false);
-  const [parentSearch, setParentSearch] = useState('');
+  const [mode, setMode] = useState<LedgerCreateMode>(resolvedInitMode);
+  const [selectedCategory, setSelectedCategory] = useState(
+    initialCategory.trim() || (categories.length === 1 ? categories[0].name : '')
+  );
+  const [catPickerOpen, setCatPickerOpen] = useState(false);
+  const [catSearch, setCatSearch] = useState('');
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -46,100 +73,80 @@ export default function AddPartySheet({
   const [errorMsg, setErrorMsg] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (open) {
-      const nextMode: AccountCreateMode = initialParentParty.trim()
-        ? 'sub'
-        : initialMode;
-      setMode(nextMode);
-      setParentParty(initialParentParty);
-      setParentPickerOpen(false);
-      setParentSearch('');
-      setName('');
-      setPhone('');
-      setOpeningBalance('');
-      setBalanceType('owe_you');
-      setErrorMsg('');
-      setSaving(false);
-    }
-  }, [open, initialMode, initialParentParty]);
+  const cleanCategory = selectedCategory.trim();
+  const isPartyMode = mode === 'party';
 
-  const cleanParent = parentParty.trim();
-  const isSubMode = mode === 'sub';
-
-  const selectedParentObj = useMemo(
-    () => parties.find(p => p.key === cleanParent.toLowerCase()),
-    [parties, cleanParent]
+  const selectedCategoryObj = useMemo(
+    () => categories.find(c => c.key === cleanCategory.toLowerCase()),
+    [categories, cleanCategory]
   );
 
-  const filteredMainAccounts = useMemo(() => {
-    const q = parentSearch.trim().toLowerCase();
-    if (!q) return parties;
-    return parties.filter(
-      p => p.name.toLowerCase().includes(q) || (p.phone && p.phone.includes(q))
-    );
-  }, [parties, parentSearch]);
+  const filteredCategories = useMemo(() => {
+    const q = catSearch.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter(c => c.name.toLowerCase().includes(q));
+  }, [categories, catSearch]);
 
-  function handleModeChange(nextMode: AccountCreateMode) {
+  function handleModeChange(nextMode: LedgerCreateMode) {
     setMode(nextMode);
     setErrorMsg('');
-    setParentPickerOpen(false);
+    setCatPickerOpen(false);
   }
 
   async function handleSave() {
     if (saving) return;
     const trimmed = name.trim();
 
-    if (isSubMode) {
-      if (!cleanParent || !selectedParentObj) {
-        setErrorMsg('Please select an existing Main Account first.');
-        setParentPickerOpen(true);
+    if (isPartyMode) {
+      if (!cleanCategory || !selectedCategoryObj) {
+        setErrorMsg('Please select an existing Category first.');
+        setCatPickerOpen(true);
         return;
       }
       if (!trimmed) {
-        setErrorMsg('Sub-Account name is required.');
+        setErrorMsg('Party name is required.');
         return;
       }
-      const duplicateSub = selectedParentObj.subAccounts.some(
-        s => s.key === trimmed.toLowerCase()
+      const duplicateParty = selectedCategoryObj.parties.some(
+        p => p.key === trimmed.toLowerCase()
       );
-      if (duplicateSub) {
+      if (duplicateParty) {
         setErrorMsg(
-          `Sub-Account "${trimmed}" already exists under ${selectedParentObj.name}.`
+          `Party "${trimmed}" already exists under ${selectedCategoryObj.name}.`
         );
         return;
       }
     } else {
       if (!trimmed) {
-        setErrorMsg('Main Account name is required.');
+        setErrorMsg('Category name is required.');
         return;
       }
-      const duplicateMain = parties.some(p => p.key === trimmed.toLowerCase());
-      if (duplicateMain) {
-        setErrorMsg(`Main Account "${trimmed}" already exists.`);
+      const duplicateCat = categories.some(c => c.key === trimmed.toLowerCase());
+      if (duplicateCat) {
+        setErrorMsg(`Category "${trimmed}" already exists.`);
         return;
       }
     }
 
     setSaving(true);
     try {
-      if (isSubMode && selectedParentObj) {
-        await addSubAccount(selectedParentObj.name, trimmed, phone.trim());
-      } else {
-        await addParty(trimmed, phone.trim());
-      }
+      if (isPartyMode && selectedCategoryObj) {
+        await addParty(selectedCategoryObj.name, trimmed, phone.trim());
 
-      const openAmt = parseFloat(openingBalance);
-      if (openAmt > 0) {
-        await addEntry({
-          type: balanceType === 'owe_you' ? 'out' : 'in',
-          amount: openAmt,
-          party: isSubMode && selectedParentObj ? selectedParentObj.name : trimmed,
-          subAccount: isSubMode ? trimmed : '',
-          account: 'Cash',
-          date: isoDate(),
-          note: 'Opening Balance',
-        });
+        const openAmt = parseFloat(openingBalance);
+        if (openAmt > 0) {
+          await addEntry({
+            type: balanceType === 'owe_you' ? 'out' : 'in',
+            amount: openAmt,
+            category: selectedCategoryObj.name,
+            party: trimmed,
+            account: 'Cash',
+            date: isoDate(),
+            note: 'Opening Balance',
+          });
+        }
+      } else {
+        await addCategory(trimmed);
       }
 
       onClose();
@@ -151,40 +158,38 @@ export default function AddPartySheet({
   const canSubmit =
     !saving &&
     name.trim().length > 0 &&
-    (!isSubMode || Boolean(selectedParentObj));
+    (!isPartyMode || Boolean(selectedCategoryObj));
 
   return (
-    <Sheet open={open} onClose={onClose}>
-      <GrabHandle />
-
+    <>
       <h3 style={{ margin: '0 0 12px', fontWeight: 800, fontSize: '1.2rem' }}>
-        {isSubMode ? 'Create Sub-Account' : 'Create Main Account'}
+        {isPartyMode ? 'Create Party' : 'Create Category'}
       </h3>
 
-      {/* Explicit Mode Switcher: Main Account vs Sub-Account */}
+      {/* Mode Switcher: Category vs Party */}
       <div style={{ marginBottom: 14 }}>
-        <Seg<AccountCreateMode>
+        <Seg<LedgerCreateMode>
           value={mode}
           onChange={handleModeChange}
           options={[
             {
-              v: 'main',
-              label: 'Main Account',
+              v: 'category',
+              label: 'Category',
               color: 'var(--accent)',
-              icon: <Building2 size={15} />,
+              icon: <FolderKanban size={15} />,
             },
             {
-              v: 'sub',
-              label: 'Sub-Account',
+              v: 'party',
+              label: 'Party',
               color: 'var(--accent)',
-              icon: <FolderTree size={15} />,
+              icon: <User size={15} />,
             },
           ]}
         />
       </div>
 
-      {/* Step 1 (Sub-Account mode only): Strict Main Account Picker */}
-      {isSubMode && (
+      {/* Step 1 (Party mode only): Category Picker */}
+      {isPartyMode && (
         <div style={{ marginBottom: 12, position: 'relative' }}>
           <div
             style={{
@@ -195,11 +200,11 @@ export default function AddPartySheet({
             }}
           >
             <span style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)' }}>
-              1. Under Main Account *
+              1. Under Category *
             </span>
             <button
               type="button"
-              onClick={() => handleModeChange('main')}
+              onClick={() => handleModeChange('category')}
               style={{
                 background: 'none',
                 border: 0,
@@ -210,13 +215,13 @@ export default function AddPartySheet({
                 cursor: 'pointer',
               }}
             >
-              + New Main Account
+              + New Category
             </button>
           </div>
 
           <button
             type="button"
-            onClick={() => setParentPickerOpen(prev => !prev)}
+            onClick={() => setCatPickerOpen(prev => !prev)}
             style={{
               width: '100%',
               display: 'flex',
@@ -224,34 +229,34 @@ export default function AddPartySheet({
               justifyContent: 'space-between',
               gap: 8,
               background: 'var(--bg)',
-              border: `1.5px solid ${parentPickerOpen ? 'var(--accent)' : 'var(--line)'}`,
+              border: `1.5px solid ${catPickerOpen ? 'var(--accent)' : 'var(--line)'}`,
               borderRadius: 'var(--radius-sm)',
               padding: '12px',
               cursor: 'pointer',
               textAlign: 'left',
-              color: selectedParentObj ? 'var(--ink)' : 'var(--mute)',
+              color: selectedCategoryObj ? 'var(--ink)' : 'var(--mute)',
             }}
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <Building2
+              <FolderKanban
                 size={18}
-                color={selectedParentObj ? 'var(--accent)' : 'var(--mute)'}
+                color={selectedCategoryObj ? 'var(--accent)' : 'var(--mute)'}
                 style={{ flexShrink: 0 }}
               />
               <span
                 style={{
-                  fontWeight: selectedParentObj ? 700 : 500,
+                  fontWeight: selectedCategoryObj ? 700 : 500,
                   fontSize: '.94rem',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                 }}
               >
-                {selectedParentObj
-                  ? selectedParentObj.name
-                  : parties.length === 0
-                  ? 'No Main Accounts yet — create one first'
-                  : 'Select Main Account...'}
+                {selectedCategoryObj
+                  ? selectedCategoryObj.name
+                  : categories.length === 0
+                  ? 'No Categories yet — create one first'
+                  : 'Select Category...'}
               </span>
             </span>
             <ChevronDown
@@ -259,13 +264,13 @@ export default function AddPartySheet({
               color="var(--mute)"
               style={{
                 flexShrink: 0,
-                transform: parentPickerOpen ? 'rotate(180deg)' : 'none',
+                transform: catPickerOpen ? 'rotate(180deg)' : 'none',
                 transition: 'transform .15s',
               }}
             />
           </button>
 
-          {parentPickerOpen && (
+          {catPickerOpen && (
             <div
               style={{
                 marginTop: 6,
@@ -278,7 +283,7 @@ export default function AddPartySheet({
                 padding: 6,
               }}
             >
-              {parties.length > 5 && (
+              {categories.length > 5 && (
                 <div
                   style={{
                     display: 'flex',
@@ -293,9 +298,9 @@ export default function AddPartySheet({
                 >
                   <Search size={14} color="var(--mute)" />
                   <input
-                    value={parentSearch}
-                    onChange={e => setParentSearch(e.target.value)}
-                    placeholder="Filter Main Accounts..."
+                    value={catSearch}
+                    onChange={e => setCatSearch(e.target.value)}
+                    placeholder="Filter Categories..."
                     style={{
                       flex: 1,
                       border: 0,
@@ -308,20 +313,20 @@ export default function AddPartySheet({
                 </div>
               )}
 
-              {filteredMainAccounts.length === 0 ? (
+              {filteredCategories.length === 0 ? (
                 <div style={{ padding: '12px', textAlign: 'center', fontSize: '.83rem', color: 'var(--mute)' }}>
-                  No matching Main Accounts.
+                  No matching Categories.
                 </div>
               ) : (
-                filteredMainAccounts.map(p => {
-                  const isSelected = selectedParentObj?.key === p.key;
+                filteredCategories.map(c => {
+                  const isSelected = selectedCategoryObj?.key === c.key;
                   return (
                     <button
-                      key={p.key}
+                      key={c.key}
                       type="button"
                       onClick={() => {
-                        setParentParty(p.name);
-                        setParentPickerOpen(false);
+                        setSelectedCategory(c.name);
+                        setCatPickerOpen(false);
                         setErrorMsg('');
                       }}
                       style={{
@@ -340,11 +345,10 @@ export default function AddPartySheet({
                     >
                       <div>
                         <div style={{ fontWeight: isSelected ? 700 : 600, fontSize: '.88rem' }}>
-                          {p.name}
+                          {c.name}
                         </div>
                         <div style={{ fontSize: '.72rem', color: 'var(--mute)' }}>
-                          {p.subAccounts.length}{' '}
-                          {p.subAccounts.length === 1 ? 'sub-account' : 'sub-accounts'}
+                          {c.parties.length} {c.parties.length === 1 ? 'party' : 'parties'}
                         </div>
                       </div>
                       {isSelected && <Check size={16} color="var(--accent)" strokeWidth={2.5} />}
@@ -355,7 +359,7 @@ export default function AddPartySheet({
 
               <button
                 type="button"
-                onClick={() => handleModeChange('main')}
+                onClick={() => handleModeChange('category')}
                 style={{
                   width: '100%',
                   marginTop: 4,
@@ -374,7 +378,7 @@ export default function AddPartySheet({
                 }}
               >
                 <Plus size={14} />
-                <span>Create a New Main Account Instead</span>
+                <span>Create a New Category Instead</span>
               </button>
             </div>
           )}
@@ -384,7 +388,7 @@ export default function AddPartySheet({
       {/* Name Input */}
       <div style={{ marginBottom: 12 }}>
         <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
-          {isSubMode ? '2. Sub-Account Name *' : 'Main Account Name *'}
+          {isPartyMode ? '2. Party Name *' : 'Category Name *'}
         </div>
         <div
           style={{
@@ -396,10 +400,10 @@ export default function AddPartySheet({
             padding: '0 12px',
           }}
         >
-          {isSubMode ? (
-            <FolderTree size={18} color="var(--mute)" style={{ marginRight: 8 }} />
-          ) : (
+          {isPartyMode ? (
             <User size={18} color="var(--mute)" style={{ marginRight: 8 }} />
+          ) : (
+            <FolderKanban size={18} color="var(--mute)" style={{ marginRight: 8 }} />
           )}
           <input
             value={name}
@@ -408,9 +412,9 @@ export default function AddPartySheet({
               setErrorMsg('');
             }}
             placeholder={
-              isSubMode
-                ? 'e.g. Branch 1, Site A, Advance'
-                : 'e.g. ABC Enterprises, Shakeer, Electric Dept'
+              isPartyMode
+                ? 'e.g. Shakeer, ABC Suppliers, Rent'
+                : 'e.g. Customers, Suppliers, Staff, Expenses'
             }
             style={{
               flex: 1,
@@ -430,8 +434,26 @@ export default function AddPartySheet({
         )}
       </div>
 
-      {/* Live Hierarchy Preview for Sub-Account */}
-      {isSubMode && selectedParentObj && name.trim() && (
+      {/* Note on Category Mode */}
+      {!isPartyMode && (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: 'rgba(30, 58, 138, 0.05)',
+            border: '1px solid rgba(30, 58, 138, 0.14)',
+            fontSize: '.78rem',
+            color: 'var(--mute)',
+            lineHeight: 1.4,
+          }}
+        >
+          Categories group your parties (e.g. <b>Suppliers</b>, <b>Customers</b>, <b>Staff</b>). All cash entries are recorded on parties inside a category.
+        </div>
+      )}
+
+      {/* Live Hierarchy Preview for Party */}
+      {isPartyMode && selectedCategoryObj && name.trim() && (
         <div
           style={{
             marginBottom: 12,
@@ -444,125 +466,128 @@ export default function AddPartySheet({
             fontWeight: 600,
           }}
         >
-          Main Account: <b>{selectedParentObj.name}</b> → Sub-Account: <b>{name.trim()}</b>
+          Category: <b>{selectedCategoryObj.name}</b> → Party: <b>{name.trim()}</b>
         </div>
       )}
 
-      {/* Phone Input */}
-      <div style={{ marginBottom: 14 }}>
-        <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
-          Phone Number (Optional)
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            background: 'var(--bg)',
-            border: '1.5px solid var(--line)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '0 12px',
-          }}
-        >
-          <Phone size={18} color="var(--mute)" style={{ marginRight: 8 }} />
-          <input
-            type="tel"
-            inputMode="tel"
-            value={phone}
-            onChange={e => setPhone(e.target.value)}
-            placeholder="e.g. +91 98765 43210"
-            style={{
-              flex: 1,
-              padding: '12px 0',
-              border: 0,
-              background: 'none',
-              outline: 0,
-              fontSize: '.95rem',
-              color: 'var(--ink)',
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Optional Opening Balance */}
-      <div
-        style={{
-          background: 'var(--bg)',
-          borderRadius: 14,
-          padding: '12px',
-          marginBottom: 18,
-          border: '1px solid var(--line)',
-        }}
-      >
-        <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 8 }}>
-          Opening Balance (Optional)
-        </div>
-        <input
-          type="number"
-          inputMode="decimal"
-          value={openingBalance}
-          onChange={e => setOpeningBalance(e.target.value)}
-          placeholder="₹ 0 (Leave blank if none)"
-          className="num"
-          style={{
-            width: '100%',
-            background: 'var(--card)',
-            border: '1px solid var(--line)',
-            borderRadius: 10,
-            padding: '10px 12px',
-            fontSize: '.95rem',
-            color: 'var(--ink)',
-            outline: 0,
-            marginBottom: 8,
-          }}
-        />
-
-        {parseFloat(openingBalance) > 0 && (
-          <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-            <button
-              type="button"
-              onClick={() => setBalanceType('owe_you')}
+      {/* Phone & Opening Balance (Party mode only — entries are on parties only) */}
+      {isPartyMode && (
+        <>
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
+              Phone Number (Optional)
+            </div>
+            <div
               style={{
-                flex: 1,
-                padding: '8px',
-                borderRadius: 8,
-                fontSize: '.78rem',
-                fontWeight: 600,
-                background: balanceType === 'owe_you' ? 'var(--green)' : 'var(--card)',
-                color: balanceType === 'owe_you' ? '#ffffff' : 'var(--ink)',
-                border: `1px solid ${balanceType === 'owe_you' ? 'var(--green)' : 'var(--line)'}`,
-                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                background: 'var(--bg)',
+                border: '1.5px solid var(--line)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '0 12px',
               }}
             >
-              They owe you (Receivable)
-            </button>
-            <button
-              type="button"
-              onClick={() => setBalanceType('you_owe')}
-              style={{
-                flex: 1,
-                padding: '8px',
-                borderRadius: 8,
-                fontSize: '.78rem',
-                fontWeight: 600,
-                background: balanceType === 'you_owe' ? 'var(--red)' : 'var(--card)',
-                color: balanceType === 'you_owe' ? '#ffffff' : 'var(--ink)',
-                border: `1px solid ${balanceType === 'you_owe' ? 'var(--red)' : 'var(--line)'}`,
-                cursor: 'pointer',
-              }}
-            >
-              You owe them (Payable)
-            </button>
+              <Phone size={18} color="var(--mute)" style={{ marginRight: 8 }} />
+              <input
+                type="tel"
+                inputMode="tel"
+                value={phone}
+                onChange={e => setPhone(e.target.value)}
+                placeholder="e.g. +91 98765 43210"
+                style={{
+                  flex: 1,
+                  padding: '12px 0',
+                  border: 0,
+                  background: 'none',
+                  outline: 0,
+                  fontSize: '.95rem',
+                  color: 'var(--ink)',
+                }}
+              />
+            </div>
           </div>
-        )}
-      </div>
+
+          <div
+            style={{
+              background: 'var(--bg)',
+              borderRadius: 14,
+              padding: '12px',
+              marginBottom: 18,
+              border: '1px solid var(--line)',
+            }}
+          >
+            <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 8 }}>
+              Opening Balance (Optional)
+            </div>
+            <input
+              type="number"
+              inputMode="decimal"
+              value={openingBalance}
+              onChange={e => setOpeningBalance(e.target.value)}
+              placeholder="₹ 0 (Leave blank if none)"
+              className="num"
+              style={{
+                width: '100%',
+                background: 'var(--card)',
+                border: '1px solid var(--line)',
+                borderRadius: 10,
+                padding: '10px 12px',
+                fontSize: '.95rem',
+                color: 'var(--ink)',
+                outline: 0,
+                marginBottom: 8,
+              }}
+            />
+
+            {parseFloat(openingBalance) > 0 && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <button
+                  type="button"
+                  onClick={() => setBalanceType('owe_you')}
+                  style={{
+                    flex: 1,
+                    padding: '8px',
+                    borderRadius: 8,
+                    fontSize: '.78rem',
+                    fontWeight: 600,
+                    background: balanceType === 'owe_you' ? 'var(--green)' : 'var(--card)',
+                    color: balanceType === 'owe_you' ? '#ffffff' : 'var(--ink)',
+                    border: `1px solid ${balanceType === 'owe_you' ? 'var(--green)' : 'var(--line)'}`,
+                    cursor: 'pointer',
+                  }}
+                >
+                  They owe you (Receivable)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBalanceType('you_owe')}
+                  style={{
+                    flex: 1,
+                    padding: '8px',
+                    borderRadius: 8,
+                    fontSize: '.78rem',
+                    fontWeight: 600,
+                    background: balanceType === 'you_owe' ? 'var(--red)' : 'var(--card)',
+                    color: balanceType === 'you_owe' ? '#ffffff' : 'var(--ink)',
+                    border: `1px solid ${balanceType === 'you_owe' ? 'var(--red)' : 'var(--line)'}`,
+                    cursor: 'pointer',
+                  }}
+                >
+                  You owe them (Payable)
+                </button>
+              </div>
+            )}
+          </div>
+        </>
+      )}
 
       <PrimaryBtn onClick={handleSave} disabled={!canSubmit}>
         {saving
           ? 'Saving...'
-          : isSubMode
-          ? 'Create Sub-Account'
-          : 'Create Main Account'}
+          : isPartyMode
+          ? 'Create Party'
+          : 'Create Category'}
       </PrimaryBtn>
-    </Sheet>
+    </>
   );
 }

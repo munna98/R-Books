@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Banknote, Landmark, Plus } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { formatDDMMYYYY, isoDate } from '@/lib/store';
+import { DEFAULT_CATEGORY, isoDate } from '@/lib/store';
 import { GrabHandle, PrimaryBtn, DangerBtn, Sheet } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry, EntryType } from '@/lib/types';
@@ -11,83 +11,113 @@ import type { Entry, EntryType } from '@/lib/types';
 export default function AddEntrySheet({
   open,
   initialType = 'in',
+  initialCategory = '',
   initialParty = '',
-  initialSubAccount = '',
   editEntry,
   onClose,
 }: {
   open: boolean;
   initialType?: EntryType;
+  initialCategory?: string;
   initialParty?: string;
-  initialSubAccount?: string;
   editEntry?: Entry | null;
   onClose: () => void;
 }) {
-  const { addEntry, updateEntry, deleteEntry, allPartyNames, parties } = useKhata();
+  const formKey = open
+    ? `open-${editEntry?.id ?? 'new'}-${initialType}-${initialCategory}-${initialParty}`
+    : 'closed';
 
-  const [type, setType] = useState<EntryType>(initialType);
-  const [amount, setAmount] = useState('');
-  const [party, setParty] = useState(initialParty);
-  const [subAccount, setSubAccount] = useState(initialSubAccount);
-  const [creatingNewSub, setCreatingNewSub] = useState(false);
-  const [account, setAccount] = useState<'Cash' | 'Bank'>('Cash');
-  const [date, setDate] = useState(isoDate());
-  const [note, setNote] = useState('');
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <GrabHandle />
+      <AddEntrySheetForm
+        key={formKey}
+        initialType={initialType}
+        initialCategory={initialCategory}
+        initialParty={initialParty}
+        editEntry={editEntry}
+        onClose={onClose}
+      />
+    </Sheet>
+  );
+}
+
+function AddEntrySheetForm({
+  initialType,
+  initialCategory,
+  initialParty,
+  editEntry,
+  onClose,
+}: {
+  initialType: EntryType;
+  initialCategory: string;
+  initialParty: string;
+  editEntry?: Entry | null;
+  onClose: () => void;
+}) {
+  const {
+    addEntry,
+    updateEntry,
+    deleteEntry,
+    allCategoryNames,
+    parties,
+  } = useKhata();
+
+  const [type, setType] = useState<EntryType>(editEntry ? editEntry.type : initialType);
+  const [amount, setAmount] = useState(editEntry ? String(editEntry.amount) : '');
+  const [category, setCategory] = useState(
+    editEntry ? editEntry.category || DEFAULT_CATEGORY : initialCategory
+  );
+  const [creatingNewCategory, setCreatingNewCategory] = useState(false);
+  const [party, setParty] = useState(editEntry ? editEntry.party : initialParty);
+  const [account, setAccount] = useState<'Cash' | 'Bank'>(
+    editEntry?.account === 'Bank' ? 'Bank' : 'Cash'
+  );
+  const [date, setDate] = useState(editEntry ? editEntry.date : isoDate());
+  const [note, setNote] = useState(editEntry ? editEntry.note || '' : '');
   const [confirmDel, setConfirmDel] = useState(false);
 
-  useEffect(() => {
-    if (open) {
-      setConfirmDel(false);
-      setCreatingNewSub(false);
-      if (editEntry) {
-        setType(editEntry.type);
-        setAmount(String(editEntry.amount));
-        setParty(editEntry.party);
-        setSubAccount(editEntry.subAccount || '');
-        setAccount(editEntry.account === 'Bank' ? 'Bank' : 'Cash');
-        setDate(editEntry.date);
-        setNote(editEntry.note || '');
-      } else {
-        setType(initialType);
-        setAmount('');
-        setParty(initialParty);
-        setSubAccount(initialSubAccount);
-        setAccount('Cash');
-        setDate(isoDate());
-        setNote('');
+  function handleCategorySelect(nextCategory: string) {
+    setCreatingNewCategory(false);
+    if (nextCategory.trim().toLowerCase() !== category.trim().toLowerCase()) {
+      const currentPartyObj = parties.find(
+        p => p.key === party.trim().toLowerCase() && p.categoryKey === category.trim().toLowerCase()
+      );
+      const existsInNext = parties.some(
+        p => p.key === party.trim().toLowerCase() && p.categoryKey === nextCategory.trim().toLowerCase()
+      );
+      if (currentPartyObj && !existsInNext) {
+        setParty('');
       }
     }
-  }, [open, initialType, initialParty, initialSubAccount, editEntry]);
-
-  const selectedPartySubs = useMemo(() => {
-    const clean = party.trim().toLowerCase();
-    if (!clean) return [];
-    const match = parties.find(p => p.key === clean);
-    return match ? match.subAccounts : [];
-  }, [parties, party]);
-
-  function handlePartyChange(nextParty: string) {
-    if (nextParty.trim().toLowerCase() !== party.trim().toLowerCase()) {
-      setSubAccount('');
-      setCreatingNewSub(false);
-    }
-    setParty(nextParty);
+    setCategory(nextCategory);
   }
 
+  function handlePartyChange(nextParty: string, resolvedCategory?: string) {
+    setParty(nextParty);
+    if (resolvedCategory && resolvedCategory.trim()) {
+      setCategory(resolvedCategory.trim());
+      setCreatingNewCategory(false);
+    } else if (nextParty.trim() && !category.trim()) {
+      setCategory(allCategoryNames[0] || DEFAULT_CATEGORY);
+    }
+  }
+
+  const resolvedCategory = category.trim() || (party.trim() ? allCategoryNames[0] || DEFAULT_CATEGORY : '');
   const numAmount = parseFloat(amount);
-  const isValid = numAmount > 0 && party.trim().length > 0;
+  const isValid = numAmount > 0 && party.trim().length > 0 && resolvedCategory.length > 0;
 
   function handleSave() {
     if (!isValid) return;
+    const cleanCategory = resolvedCategory;
     const cleanParty = party.trim();
-    const cleanSub = subAccount.trim();
 
     if (editEntry) {
       updateEntry(editEntry.id, {
         type,
         amount: numAmount,
+        category: cleanCategory,
         party: cleanParty,
-        subAccount: cleanSub,
         account,
         date,
         note: note.trim(),
@@ -96,8 +126,8 @@ export default function AddEntrySheet({
       addEntry({
         type,
         amount: numAmount,
+        category: cleanCategory,
         party: cleanParty,
-        subAccount: cleanSub,
         account,
         date,
         note: note.trim(),
@@ -118,9 +148,7 @@ export default function AddEntrySheet({
   }
 
   return (
-    <Sheet open={open} onClose={onClose}>
-      <GrabHandle />
-
+    <>
       {/* Two Big Action Tabs: Cash IN vs Cash OUT */}
       <div
         style={{
@@ -241,131 +269,143 @@ export default function AddEntrySheet({
         </div>
       </div>
 
-      {/* Main Account Combobox Select Input */}
+      {/* Category Picker */}
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
+          Category
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <button
+            type="button"
+            onClick={() => {
+              setCategory('');
+              setCreatingNewCategory(false);
+            }}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 16,
+              fontSize: '.76rem',
+              fontWeight: 600,
+              background: !category.trim() && !creatingNewCategory ? 'var(--accent)' : 'var(--bg)',
+              color: !category.trim() && !creatingNewCategory ? '#ffffff' : 'var(--ink)',
+              border: `1px solid ${!category.trim() && !creatingNewCategory ? 'var(--accent)' : 'var(--line)'}`,
+              cursor: 'pointer',
+            }}
+          >
+            All Categories
+          </button>
+
+          {allCategoryNames.map(catName => {
+            const isActive =
+              !creatingNewCategory &&
+              category.trim().toLowerCase() === catName.trim().toLowerCase();
+            return (
+              <button
+                key={catName}
+                type="button"
+                onClick={() => handleCategorySelect(catName)}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 16,
+                  fontSize: '.76rem',
+                  fontWeight: 600,
+                  background: isActive ? 'var(--accent)' : 'var(--bg)',
+                  color: isActive ? '#ffffff' : 'var(--ink)',
+                  border: `1px solid ${isActive ? 'var(--accent)' : 'var(--line)'}`,
+                  cursor: 'pointer',
+                }}
+              >
+                {catName}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => {
+              setCreatingNewCategory(true);
+              if (
+                allCategoryNames.some(
+                  c => c.trim().toLowerCase() === category.trim().toLowerCase()
+                )
+              ) {
+                setCategory('');
+              }
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              padding: '5px 10px',
+              borderRadius: 16,
+              fontSize: '.76rem',
+              fontWeight: 600,
+              background: creatingNewCategory ? 'rgba(30,58,138,0.1)' : 'transparent',
+              color: 'var(--accent)',
+              border: '1px dashed var(--accent)',
+              cursor: 'pointer',
+            }}
+          >
+            <Plus size={12} />
+            <span>New Category</span>
+          </button>
+        </div>
+
+        {(creatingNewCategory ||
+          (category.trim().length > 0 &&
+            !allCategoryNames.some(
+              c => c.trim().toLowerCase() === category.trim().toLowerCase()
+            ))) && (
+          <input
+            value={category}
+            onChange={e => setCategory(e.target.value)}
+            placeholder="Type category name (e.g. Suppliers, Customers, Expenses)"
+            autoFocus={creatingNewCategory}
+            style={{
+              width: '100%',
+              marginTop: 8,
+              background: 'var(--bg)',
+              border: '1.5px solid var(--accent)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '9px 12px',
+              fontSize: '.86rem',
+              color: 'var(--ink)',
+              outline: 0,
+            }}
+          />
+        )}
+      </div>
+
+      {/* Party Combobox Select Input (Entries on Parties Only) */}
       <div style={{ marginBottom: 14 }}>
-        <div style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
-          Main Account
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 6,
+          }}
+        >
+          <span style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--mute)' }}>
+            Party *
+          </span>
+          {resolvedCategory && (
+            <span style={{ fontSize: '.72rem', fontWeight: 600, color: 'var(--accent)' }}>
+              Under: {resolvedCategory}
+            </span>
+          )}
         </div>
         <PartyCombobox
           value={party}
+          selectedCategory={category}
           onChange={handlePartyChange}
           parties={parties}
-          allPartyNames={allPartyNames}
-          placeholder="Select or search Main Account..."
+          placeholder={
+            category.trim()
+              ? `Select or create Party under ${category.trim()}...`
+              : 'Search Party across all categories...'
+          }
         />
-
-        {/* Optional Sub-Account Picker (shown once a Main Account is chosen) */}
-        {party.trim().length > 0 && (
-          <div style={{ marginTop: 10 }}>
-            <div
-              style={{
-                fontSize: '.76rem',
-                fontWeight: 600,
-                color: 'var(--mute)',
-                marginBottom: 6,
-              }}
-            >
-              Sub-Account (Optional)
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubAccount('');
-                  setCreatingNewSub(false);
-                }}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: 16,
-                  fontSize: '.76rem',
-                  fontWeight: 600,
-                  background: !subAccount.trim() && !creatingNewSub ? 'var(--accent)' : 'var(--bg)',
-                  color: !subAccount.trim() && !creatingNewSub ? '#ffffff' : 'var(--ink)',
-                  border: `1px solid ${!subAccount.trim() && !creatingNewSub ? 'var(--accent)' : 'var(--line)'}`,
-                  cursor: 'pointer',
-                }}
-              >
-                Main Account (Direct)
-              </button>
-
-              {selectedPartySubs.map(sub => {
-                const isActive =
-                  !creatingNewSub &&
-                  subAccount.trim().toLowerCase() === sub.key;
-                return (
-                  <button
-                    key={sub.key}
-                    type="button"
-                    onClick={() => {
-                      setSubAccount(sub.name);
-                      setCreatingNewSub(false);
-                    }}
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: 16,
-                      fontSize: '.76rem',
-                      fontWeight: 600,
-                      background: isActive ? 'var(--accent)' : 'var(--bg)',
-                      color: isActive ? '#ffffff' : 'var(--ink)',
-                      border: `1px solid ${isActive ? 'var(--accent)' : 'var(--line)'}`,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {sub.name}
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatingNewSub(true);
-                  if (selectedPartySubs.some(s => s.key === subAccount.trim().toLowerCase())) {
-                    setSubAccount('');
-                  }
-                }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 3,
-                  padding: '5px 10px',
-                  borderRadius: 16,
-                  fontSize: '.76rem',
-                  fontWeight: 600,
-                  background: creatingNewSub ? 'rgba(30,58,138,0.1)' : 'transparent',
-                  color: 'var(--accent)',
-                  border: '1px dashed var(--accent)',
-                  cursor: 'pointer',
-                }}
-              >
-                <Plus size={12} />
-                <span>New Sub-Account</span>
-              </button>
-            </div>
-
-            {(creatingNewSub ||
-              (subAccount.trim().length > 0 &&
-                !selectedPartySubs.some(s => s.key === subAccount.trim().toLowerCase()))) && (
-              <input
-                value={subAccount}
-                onChange={e => setSubAccount(e.target.value)}
-                placeholder="Type sub-account name (e.g. Site A, Branch 1)"
-                autoFocus={creatingNewSub}
-                style={{
-                  width: '100%',
-                  marginTop: 8,
-                  background: 'var(--bg)',
-                  border: '1.5px solid var(--accent)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '9px 12px',
-                  fontSize: '.86rem',
-                  color: 'var(--ink)',
-                  outline: 0,
-                }}
-              />
-            )}
-          </div>
-        )}
       </div>
 
       {/* Payment Account: Cash vs Bank */}
@@ -471,6 +511,6 @@ export default function AddEntrySheet({
           </DangerBtn>
         </div>
       )}
-    </Sheet>
+    </>
   );
 }
