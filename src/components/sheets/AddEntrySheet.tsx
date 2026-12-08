@@ -237,9 +237,9 @@ function AddEntrySheetForm({
         <div className="text-xs font-medium text-[var(--muted-foreground)] mb-1.5">
           {type === 'in' ? 'Amount Received (+)' : 'Amount Paid / Spent (-)'}
         </div>
-        <div className="inline-flex items-baseline justify-center gap-1 max-w-full">
+        <div className="flex items-baseline justify-center gap-1 w-full">
           <span
-            className="text-2xl font-bold select-none"
+            className="text-2xl font-bold select-none shrink-0"
             style={{ color: type === 'in' ? 'var(--emerald)' : 'var(--rose)' }}
           >
             ₹
@@ -247,7 +247,11 @@ function AddEntrySheetForm({
           <div className="inline-grid items-center justify-items-start max-w-[260px]">
             <span
               aria-hidden="true"
-              className="col-start-1 row-start-1 invisible whitespace-pre num text-4xl font-bold px-0.5"
+              className={`col-start-1 row-start-1 whitespace-pre num text-4xl font-bold px-0.5 pointer-events-none select-none ${
+                displayAmount
+                  ? 'invisible'
+                  : 'text-[var(--muted-foreground)]/45'
+              }`}
             >
               {displayAmount || '0'}
             </span>
@@ -255,11 +259,12 @@ function AddEntrySheetForm({
               ref={amountInputRef}
               type="text"
               inputMode="decimal"
+              size={1}
               value={displayAmount}
               onChange={handleAmountChange}
-              placeholder="0"
               autoFocus={!editEntry}
-              className="col-start-1 row-start-1 w-full min-w-[24px] num text-4xl font-bold border-0 outline-none bg-transparent appearance-none text-left p-0 m-0 placeholder:text-[var(--muted-foreground)]/45"
+              aria-label="Amount"
+              className="col-start-1 row-start-1 w-full min-w-0 num text-4xl font-bold border-0 outline-none bg-transparent appearance-none text-left p-0 m-0"
               style={{
                 color: type === 'in' ? 'var(--emerald)' : 'var(--rose)',
               }}
