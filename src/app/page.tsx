@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Cloud, HardDrive, HelpCircle, Moon, Sun } from 'lucide-react';
+import { Cloud, CloudOff, HardDrive, HelpCircle, Moon, RefreshCw, Sun } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import BottomNav from '@/components/BottomNav';
 import HomeView from '@/components/views/HomeView';
@@ -10,6 +10,7 @@ import StatementsView from '@/components/views/StatementsView';
 import ReportsView from '@/components/views/ReportsView';
 import AddEntrySheet from '@/components/sheets/AddEntrySheet';
 import QuickGuideSheet from '@/components/QuickGuideSheet';
+import SyncStatusSheet from '@/components/SyncStatusSheet';
 import type { Entry, EntryType } from '@/lib/types';
 
 export type View = 'home' | 'loans' | 'statements' | 'reports';
@@ -37,9 +38,10 @@ function getThemeSnapshot(): 'light' | 'dark' {
 }
 
 export default function App() {
-  const { isLoaded, isBackendConnected } = useKhata();
+  const { isLoaded, backendStatus } = useKhata();
   const [view, setView] = useState<View>('home');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [syncSheetOpen, setSyncSheetOpen] = useState(false);
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -121,11 +123,26 @@ export default function App() {
             <div className="font-bold text-sm leading-tight text-[var(--foreground)] tracking-tight">
               R Books
             </div>
-            <div className="flex items-center gap-1 text-[10px] text-[var(--muted-foreground)] font-medium">
-              {isBackendConnected ? (
+            <button
+              type="button"
+              onClick={() => setSyncSheetOpen(true)}
+              className="flex items-center gap-1 text-[10px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium transition-colors"
+              title="View Supabase sync status"
+            >
+              {backendStatus === 'connected' ? (
                 <>
                   <Cloud size={10} className="text-[var(--emerald)]" />
                   <span>Cloud synced</span>
+                </>
+              ) : backendStatus === 'connecting' ? (
+                <>
+                  <RefreshCw size={10} className="animate-spin text-[var(--accent-foreground)]" />
+                  <span>Syncing...</span>
+                </>
+              ) : backendStatus === 'error' ? (
+                <>
+                  <CloudOff size={10} className="text-[var(--rose)]" />
+                  <span className="text-[var(--rose)] font-semibold">Sync error · Tap for details</span>
                 </>
               ) : (
                 <>
@@ -133,7 +150,7 @@ export default function App() {
                   <span>Saved on device</span>
                 </>
               )}
-            </div>
+            </button>
           </div>
         </div>
 
@@ -194,6 +211,9 @@ export default function App() {
 
       {/* Beginner Quick Guide Sheet */}
       <QuickGuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
+
+      {/* Supabase Sync Status & Diagnostics Sheet */}
+      <SyncStatusSheet open={syncSheetOpen} onClose={() => setSyncSheetOpen(false)} />
     </div>
   );
 }

@@ -33,8 +33,16 @@ export interface DbEntryRow {
   created_at?: string;
 }
 
-const supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
-const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+const supabaseUrl = (
+  process.env.SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  ''
+).trim();
+const supabaseAnonKey = (
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  ''
+).trim();
 
 export const isSupabaseConfigured = Boolean(
   supabaseUrl &&
@@ -42,6 +50,18 @@ export const isSupabaseConfigured = Boolean(
   supabaseUrl.startsWith('http') &&
   !supabaseUrl.includes('your-project-id')
 );
+
+export function getSupabaseConfigDiagnostic(): string | null {
+  if (!supabaseUrl && !supabaseAnonKey) {
+    return 'SUPABASE_URL and SUPABASE_ANON_KEY were empty at build time.';
+  }
+  if (!supabaseUrl) return 'SUPABASE_URL is missing.';
+  if (!supabaseUrl.startsWith('http') || supabaseUrl.includes('your-project-id')) {
+    return 'SUPABASE_URL is not a valid Supabase project URL.';
+  }
+  if (!supabaseAnonKey) return 'SUPABASE_ANON_KEY is missing.';
+  return null;
+}
 
 let client: SupabaseClient | null = null;
 if (isSupabaseConfigured) {

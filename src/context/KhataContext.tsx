@@ -26,6 +26,7 @@ import {
   fetchCategoriesFromDb,
   fetchEntriesFromDb,
   fetchPartiesFromDb,
+  getSupabaseConfigDiagnostic,
   insertEntryIntoDb,
   isSupabaseConfigured,
   RBOOK_TABLES,
@@ -35,9 +36,14 @@ import {
   upsertPartyInDb,
 } from '@/lib/supabase';
 
+export type BackendStatus = 'connecting' | 'connected' | 'error' | 'unconfigured';
+
 interface KhataCtx {
   isLoaded: boolean;
   isBackendConnected: boolean;
+  backendStatus: BackendStatus;
+  backendError: string | null;
+  retrySync: () => Promise<void>;
   entries: Entry[];
   categories: CategorySummary[];
   parties: PartySummary[];
@@ -64,53 +70,88 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(makeDefault);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isBackendConnected, setIsBackendConnected] = useState(false);
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>(
+    isSupabaseConfigured ? 'connecting' : 'unconfigured'
+  );
+  const [backendError, setBackendError] = useState<string | null>(() =>
+    isSupabaseConfigured ? null : getSupabaseConfigDiagnostic()
+  );
+
+  const performSync = useCallback(async (isInitial = false): Promise<void> => {
+    if (!isSupabaseConfigured || !supabase) {
+      setBackendStatus('unconfigured');
+      setBackendError(getSupabaseConfigDiagnostic());
+      setIsBackendConnected(false);
+      if (isInitial) {
+        setState(loadState());
+        setIsLoaded(true);
+      }
+      return;
+    }
+
+    try {
+      const [dbCategories, dbParties, dbEntries] = await Promise.all([
+        fetchCategoriesFromDb(),
+        fetchPartiesFromDb(),
+        fetchEntriesFromDb(),
+      ]);
+
+      const hasAnyDbData =
+        dbCategories.length > 0 || dbParties.length > 0 || dbEntries.length > 0;
+
+      const nextState: AppState = hasAnyDbData
+        ? {
+            entries: dbEntries,
+            categories: dbCategories,
+            parties: dbParties,
+          }
+        : makeDefault();
+
+      setState(nextState);
+      saveState(nextState);
+      setIsBackendConnected(true);
+      setBackendStatus('connected');
+      setBackendError(null);
+      setIsLoaded(true);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : String(err);
+      console.error('Failed to load from Supabase DB, falling back to local storage:', err);
+      setIsBackendConnected(false);
+      setBackendStatus('error');
+      setBackendError(msg || 'Failed to connect to Supabase');
+      if (isInitial) {
+        setState(loadState());
+        setIsLoaded(true);
+      }
+    }
+  }, []);
+
+  const retrySync = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+    setBackendStatus('connecting');
+    await performSync(false);
+  }, [performSync]);
 
   // Initial load & visibility re-sync: Supabase DB if configured, otherwise localStorage
   useEffect(() => {
     let isCancelled = false;
 
-    async function syncFromSupabase(isInitial = false) {
-      if (!isSupabaseConfigured || !supabase) return;
-
-      try {
-        const [dbCategories, dbParties, dbEntries] = await Promise.all([
-          fetchCategoriesFromDb(),
-          fetchPartiesFromDb(),
-          fetchEntriesFromDb(),
-        ]);
-
-        if (isCancelled) return;
-
-        const hasAnyDbData =
-          dbCategories.length > 0 || dbParties.length > 0 || dbEntries.length > 0;
-
-        const nextState: AppState = hasAnyDbData
-          ? {
-              entries: dbEntries,
-              categories: dbCategories,
-              parties: dbParties,
-            }
-          : makeDefault();
-
-        setState(nextState);
-        saveState(nextState);
-        setIsBackendConnected(true);
-        setIsLoaded(true);
-      } catch (err) {
-        console.error('Failed to load from Supabase DB, falling back to local storage:', err);
-        if (isInitial && !isCancelled) {
-          setState(loadState());
-          setIsLoaded(true);
-        }
-      }
+    async function runInitial() {
+      if (isCancelled) return;
+      await performSync(true);
     }
 
     if (isSupabaseConfigured && supabase) {
-      syncFromSupabase(true);
+      Promise.resolve().then(runInitial);
 
       const handleVisibilityChange = () => {
         if (document.visibilityState === 'visible') {
-          syncFromSupabase(false);
+          performSync(false);
         }
       };
 
@@ -131,7 +172,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     return () => {
       isCancelled = true;
     };
-  }, []);
+  }, [performSync]);
 
   // Supabase Realtime subscriptions
   useEffect(() => {
@@ -607,6 +648,9 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
       value={{
         isLoaded,
         isBackendConnected,
+        backendStatus,
+        backendError,
+        retrySync,
         entries,
         categories,
         parties,
