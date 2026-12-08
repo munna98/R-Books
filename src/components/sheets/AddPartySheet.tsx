@@ -11,29 +11,48 @@ import {
   sanitizeAmountInput,
 } from '@/lib/store';
 
+import type { PartySummary } from '@/lib/types';
+
 export type LedgerCreateMode = 'category' | 'party';
 
 export default function AddPartySheet({
   open,
   initialMode = 'party',
   initialCategory = '',
+  editParty = null,
+  onEdited,
   onClose,
 }: {
   open: boolean;
   initialMode?: LedgerCreateMode;
   initialCategory?: string;
+  editParty?: PartySummary | null;
+  onEdited?: (nextCategory: string, nextName: string) => void;
   onClose: () => void;
 }) {
-  const effectiveMode: LedgerCreateMode = initialCategory.trim() ? 'party' : initialMode;
-  const formKey = open ? `open-${effectiveMode}-${initialCategory}` : 'closed';
+  const effectiveMode: LedgerCreateMode =
+    editParty || initialCategory.trim() ? 'party' : initialMode;
+  const formKey = open
+    ? editParty
+      ? `edit-${editParty.compositeKey}`
+      : `open-${effectiveMode}-${initialCategory}`
+    : 'closed';
 
   return (
     <Sheet
       open={open}
       onClose={onClose}
-      title={effectiveMode === 'party' ? 'New Account' : 'New Category'}
+      title={
+        editParty
+          ? 'Edit Account'
+          : effectiveMode === 'party'
+          ? 'New Account'
+          : 'New Category'
+      }
       description={
-        effectiveMode === 'party'
+        editParty
+          ? 'Update account name, category, or phone number'
+          : effectiveMode === 'party'
           ? 'Add a person, customer, supplier, or ledger account to track'
           : 'Categories classify how you group and treat different accounts'
       }
@@ -42,6 +61,8 @@ export default function AddPartySheet({
         key={formKey}
         mode={effectiveMode}
         initialCategory={initialCategory}
+        editParty={editParty}
+        onEdited={onEdited}
         onClose={onClose}
       />
     </Sheet>
@@ -51,29 +72,37 @@ export default function AddPartySheet({
 function AddPartySheetForm({
   mode,
   initialCategory,
+  editParty,
+  onEdited,
   onClose,
 }: {
   mode: LedgerCreateMode;
   initialCategory: string;
+  editParty: PartySummary | null;
+  onEdited?: (nextCategory: string, nextName: string) => void;
   onClose: () => void;
 }) {
-  const { addCategory, addParty, addEntry, categories } = useKhata();
+  const { addCategory, addParty, updateParty, addEntry, categories } = useKhata();
 
   const defaultCat =
-    initialCategory.trim() || categories[0]?.name || DEFAULT_CATEGORY;
+    editParty?.category ||
+    initialCategory.trim() ||
+    categories[0]?.name ||
+    DEFAULT_CATEGORY;
 
   const [selectedCategory, setSelectedCategory] = useState(defaultCat);
   const [creatingInlineCat, setCreatingInlineCat] = useState(false);
   const [inlineCatName, setInlineCatName] = useState('');
 
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [name, setName] = useState(editParty?.name || '');
+  const [phone, setPhone] = useState(editParty?.phone || '');
   const [openingBalance, setOpeningBalance] = useState('');
   const [balanceType, setBalanceType] = useState<'owe_you' | 'you_owe'>('owe_you');
   const [errorMsg, setErrorMsg] = useState('');
   const [saving, setSaving] = useState(false);
 
   const isPartyMode = mode === 'party';
+  const isEditing = Boolean(editParty);
   const resolvedCategoryName = creatingInlineCat
     ? inlineCatName.trim()
     : selectedCategory.trim();
@@ -95,9 +124,13 @@ function AddPartySheetForm({
       const existingCat = categories.find(
         c => c.key === resolvedCategoryName.toLowerCase()
       );
-      if (existingCat?.parties.some(p => p.key === trimmed.toLowerCase())) {
+      const duplicate = existingCat?.parties.some(p => {
+        if (editParty && p.compositeKey === editParty.compositeKey) return false;
+        return p.key === trimmed.toLowerCase();
+      });
+      if (duplicate) {
         setErrorMsg(
-          `Account "${trimmed}" already exists under ${existingCat.name}.`
+          `Account "${trimmed}" already exists under ${existingCat?.name || resolvedCategoryName}.`
         );
         return;
       }
@@ -117,19 +150,28 @@ function AddPartySheetForm({
     try {
       if (isPartyMode) {
         const finalCat = resolvedCategoryName || DEFAULT_CATEGORY;
-        await addParty(finalCat, trimmed, phone.trim());
-
-        const openAmt = parseFloat(openingBalance);
-        if (openAmt > 0) {
-          await addEntry({
-            type: balanceType === 'owe_you' ? 'out' : 'in',
-            amount: openAmt,
+        if (editParty) {
+          await updateParty(editParty.category, editParty.name, {
             category: finalCat,
-            party: trimmed,
-            account: 'Cash',
-            date: isoDate(),
-            note: 'Opening Balance',
+            name: trimmed,
+            phone: phone.trim(),
           });
+          onEdited?.(finalCat, trimmed);
+        } else {
+          await addParty(finalCat, trimmed, phone.trim());
+
+          const openAmt = parseFloat(openingBalance);
+          if (openAmt > 0) {
+            await addEntry({
+              type: balanceType === 'owe_you' ? 'out' : 'in',
+              amount: openAmt,
+              category: finalCat,
+              party: trimmed,
+              account: 'Cash',
+              date: isoDate(),
+              note: 'Opening Balance',
+            });
+          }
         }
       } else {
         await addCategory(trimmed);
@@ -277,57 +319,61 @@ function AddPartySheetForm({
             </div>
           </div>
 
-          <div className="bg-[var(--background)] rounded-xl p-3.5 border border-[var(--border)] space-y-2">
-            <div>
-              <div className="text-xs font-semibold text-[var(--foreground)]">
-                Opening Balance (Optional)
+          {!isEditing && (
+            <div className="bg-[var(--background)] rounded-xl p-3.5 border border-[var(--border)] space-y-2">
+              <div>
+                <div className="text-xs font-semibold text-[var(--foreground)]">
+                  Opening Balance (Optional)
+                </div>
+                <div className="text-[11px] text-[var(--muted-foreground)]">
+                  Already have an existing balance for this account? Enter it here.
+                </div>
               </div>
-              <div className="text-[11px] text-[var(--muted-foreground)]">
-                Already have an existing balance for this account? Enter it here.
-              </div>
-            </div>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={formatIndianAmountInput(openingBalance)}
-              onChange={e => setOpeningBalance(sanitizeAmountInput(e.target.value))}
-              placeholder="₹ 0 (Leave blank if starting fresh)"
-              className="num w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
-            />
+              <input
+                type="text"
+                inputMode="decimal"
+                value={formatIndianAmountInput(openingBalance)}
+                onChange={e => setOpeningBalance(sanitizeAmountInput(e.target.value))}
+                placeholder="₹ 0 (Leave blank if starting fresh)"
+                className="num w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+              />
 
-            {parseFloat(openingBalance) > 0 && (
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setBalanceType('owe_you')}
-                  className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
-                    balanceType === 'owe_you'
-                      ? 'bg-[var(--emerald)] text-white border-[var(--emerald)]'
-                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]'
-                  }`}
-                >
-                  They owe you
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBalanceType('you_owe')}
-                  className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
-                    balanceType === 'you_owe'
-                      ? 'bg-[var(--rose)] text-white border-[var(--rose)]'
-                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]'
-                  }`}
-                >
-                  You owe them
-                </button>
-              </div>
-            )}
-          </div>
+              {parseFloat(openingBalance) > 0 && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setBalanceType('owe_you')}
+                    className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
+                      balanceType === 'owe_you'
+                        ? 'bg-[var(--emerald)] text-white border-[var(--emerald)]'
+                        : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]'
+                    }`}
+                  >
+                    They owe you
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBalanceType('you_owe')}
+                    className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
+                      balanceType === 'you_owe'
+                        ? 'bg-[var(--rose)] text-white border-[var(--rose)]'
+                        : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]'
+                    }`}
+                  >
+                    You owe them
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
 
       <PrimaryBtn onClick={handleSave} disabled={!canSubmit}>
         {saving
           ? 'Saving...'
+          : isEditing
+          ? 'Save Changes'
           : isPartyMode
           ? 'Create Account'
           : 'Create Category'}

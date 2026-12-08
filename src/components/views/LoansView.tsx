@@ -58,6 +58,7 @@ export default function LoansView({
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [addMode, setAddMode] = useState<LedgerCreateMode>('party');
   const [addInitialCategory, setAddInitialCategory] = useState('');
+  const [editPartyTarget, setEditPartyTarget] = useState<PartySummary | null>(null);
   const [partyToDelete, setPartyToDelete] = useState<PartySummary | null>(null);
   const [categoryToDelete, setCategoryToDelete] = useState<CategorySummary | null>(null);
   const [copiedCat, setCopiedCat] = useState(false);
@@ -117,8 +118,16 @@ export default function LoansView({
   }
 
   function openCreateSheet(mode: LedgerCreateMode, initialCategory = '') {
+    setEditPartyTarget(null);
     setAddMode(mode);
     setAddInitialCategory(initialCategory);
+    setAddSheetOpen(true);
+  }
+
+  function openEditAccountSheet(party: PartySummary) {
+    setEditPartyTarget(party);
+    setAddMode('party');
+    setAddInitialCategory(party.category);
     setAddSheetOpen(true);
   }
 
@@ -455,12 +464,12 @@ export default function LoansView({
                 key={party.compositeKey}
                 className={isPartyOpen ? 'border-[var(--ring)]' : ''}
               >
-                {/* Party Card Header */}
+                {/* Clean Uncluttered Account Card Header */}
                 <div
                   onClick={() =>
                     setOpenPartyKey(isPartyOpen ? null : party.compositeKey)
                   }
-                  className="flex items-center justify-between gap-2.5 p-3.5 cursor-pointer hover:bg-[var(--muted)]/35 transition-colors"
+                  className="flex items-center justify-between gap-3 p-3.5 cursor-pointer hover:bg-[var(--muted)]/35 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div
@@ -470,7 +479,7 @@ export default function LoansView({
                         color: `hsl(${hue} 58% 40%)`,
                       }}
                     >
-                      {party.name[0]?.toUpperCase() || 'P'}
+                      {party.name[0]?.toUpperCase() || 'A'}
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -483,13 +492,6 @@ export default function LoansView({
                       </div>
 
                       <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)] mt-0.5 flex-wrap">
-                        <span
-                          className="num font-semibold"
-                          style={{ color: netColor(party.net, owner) }}
-                        >
-                          {formatNetLabel(party.net, owner)}
-                        </span>
-                        <span>·</span>
                         <span>
                           {party.count} {party.count === 1 ? 'entry' : 'entries'}
                         </span>
@@ -507,53 +509,13 @@ export default function LoansView({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={e => {
-                        e.stopPropagation();
-                        openAdd('out', party.category, party.name);
-                      }}
-                      title={`Cash OUT to ${party.name}`}
-                      className="h-7 px-2 rounded-lg text-xs font-semibold bg-[var(--rose-soft)] border border-[var(--rose-border)] text-[var(--rose)] inline-flex items-center gap-0.5 hover:opacity-85"
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className="num text-xs font-bold text-right"
+                      style={{ color: netColor(party.net, owner) }}
                     >
-                      <ArrowUpRight size={12} />
-                      <span>Out</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={e => {
-                        e.stopPropagation();
-                        openAdd('in', party.category, party.name);
-                      }}
-                      title={`Cash IN from ${party.name}`}
-                      className="h-7 px-2 rounded-lg text-xs font-semibold bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] inline-flex items-center gap-0.5 hover:opacity-85"
-                    >
-                      <ArrowDownLeft size={12} />
-                      <span>In</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={e => {
-                        e.stopPropagation();
-                        setPartyToDelete(party);
-                      }}
-                      title={
-                        party.count > 0
-                          ? `Cannot delete ${party.name} (has ${party.count} transactions)`
-                          : `Delete Account ${party.name}`
-                      }
-                      aria-label={`Delete Account ${party.name}`}
-                      className={`h-7 w-7 rounded-lg inline-flex items-center justify-center transition-colors ${
-                        party.count > 0
-                          ? 'text-[var(--muted-foreground)]/45 hover:bg-[var(--muted)]'
-                          : 'text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:bg-[var(--rose-soft)]'
-                      }`}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                      {formatNetLabel(party.net, owner)}
+                    </span>
 
                     <ChevronDown
                       size={15}
@@ -564,7 +526,7 @@ export default function LoansView({
                   </div>
                 </div>
 
-                {/* Expanded Party Ledger */}
+                {/* Expanded Account Ledger & Actions */}
                 {isPartyOpen && (
                   <PartyLedger
                     party={party}
@@ -573,6 +535,8 @@ export default function LoansView({
                     onDelEntry={handleDelEntry}
                     openAdd={openAdd}
                     openEdit={openEdit}
+                    onEditAccount={() => openEditAccountSheet(party)}
+                    onRequestDeleteAccount={() => setPartyToDelete(party)}
                   />
                 )}
               </Card>
@@ -581,14 +545,22 @@ export default function LoansView({
         </div>
       )}
 
-      {/* Create Category / Party Sheet */}
+      {/* Create / Edit Category or Account Sheet */}
       <AddPartySheet
         open={addSheetOpen}
         initialMode={addMode}
         initialCategory={addInitialCategory}
+        editParty={editPartyTarget}
+        onEdited={(nextCat, nextName) => {
+          setOpenPartyKey(`${nextCat.trim().toLowerCase()}::${nextName.trim().toLowerCase()}`);
+          if (selectedCatKey !== 'all') {
+            setSelectedCatKey(nextCat.trim().toLowerCase());
+          }
+        }}
         onClose={() => {
           setAddSheetOpen(false);
           setAddInitialCategory('');
+          setEditPartyTarget(null);
         }}
       />
 
@@ -658,6 +630,8 @@ function PartyLedger({
   onDelEntry,
   openAdd,
   openEdit,
+  onEditAccount,
+  onRequestDeleteAccount,
 }: {
   party: PartySummary;
   isOwner: boolean;
@@ -665,6 +639,8 @@ function PartyLedger({
   onDelEntry: (id: number) => void;
   openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
+  onEditAccount: () => void;
+  onRequestDeleteAccount: () => void;
 }) {
   const [sharingPdf, setSharingPdf] = useState(false);
   const [shareNote, setShareNote] = useState<string | null>(null);
@@ -687,29 +663,60 @@ function PartyLedger({
 
   return (
     <div className="p-3.5 border-t border-[var(--border)] bg-[var(--background)]/45 space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
           Category: <strong className="text-[var(--foreground)]">{party.category}</strong>
         </span>
-        <button
-          type="button"
-          onClick={handleSharePdf}
-          disabled={sharingPdf}
-          title="Share statement as PDF in WhatsApp"
-          className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] hover:opacity-90 disabled:opacity-60 transition-opacity"
-        >
-          {shareNote ? (
-            <>
-              <CheckCheck size={12} />
-              <span>{shareNote}</span>
-            </>
-          ) : (
-            <>
-              <Share2 size={12} />
-              <span>{sharingPdf ? 'Creating PDF...' : 'Share'}</span>
-            </>
-          )}
-        </button>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onEditAccount}
+            title={`Edit ${party.name}`}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors"
+          >
+            <Pencil size={11} />
+            <span>Edit</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSharePdf}
+            disabled={sharingPdf}
+            title="Share statement as PDF in WhatsApp"
+            className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] hover:opacity-90 disabled:opacity-60 transition-opacity"
+          >
+            {shareNote ? (
+              <>
+                <CheckCheck size={12} />
+                <span>{shareNote}</span>
+              </>
+            ) : (
+              <>
+                <Share2 size={12} />
+                <span>{sharingPdf ? 'Creating PDF...' : 'Share'}</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onRequestDeleteAccount}
+            title={
+              party.count > 0
+                ? `Cannot delete ${party.name} (has ${party.count} transactions)`
+                : `Delete Account ${party.name}`
+            }
+            aria-label={`Delete Account ${party.name}`}
+            className={`h-7 w-7 rounded-lg inline-flex items-center justify-center border transition-colors ${
+              party.count > 0
+                ? 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)]/45 hover:bg-[var(--muted)]'
+                : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] hover:bg-[var(--rose-soft)]'
+            }`}
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
       </div>
 
       {/* Action Buttons */}

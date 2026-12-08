@@ -206,6 +206,44 @@ export async function upsertPartyInDb(
   }
 }
 
+export async function updatePartyInDb(
+  oldCategory: string,
+  oldName: string,
+  next: { category: string; name: string; phone?: string }
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase client is not configured');
+
+  const cleanOldCat = oldCategory.trim();
+  const cleanOldName = oldName.trim();
+  const cleanNextCat = next.category.trim() || 'General';
+  const cleanNextName = next.name.trim();
+  const cleanPhone = (next.phone || '').trim();
+  if (!cleanOldCat || !cleanOldName || !cleanNextName) return;
+
+  await upsertCategoryInDb(cleanNextCat);
+
+  const { data, error } = await supabase
+    .from(RBOOK_TABLES.PARTIES)
+    .update({
+      category_name: cleanNextCat,
+      name: cleanNextName,
+      phone: cleanPhone,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('category_name', cleanOldCat)
+    .eq('name', cleanOldName)
+    .select('id');
+
+  if (error) {
+    console.error(`Error updating rbook_parties ${cleanOldCat}/${cleanOldName}:`, error.message);
+    throw error;
+  }
+
+  if (!data || data.length === 0) {
+    await upsertPartyInDb(cleanNextCat, cleanNextName, cleanPhone);
+  }
+}
+
 export async function deletePartyFromDb(category: string, name: string): Promise<void> {
   if (!supabase) throw new Error('Supabase client is not configured');
 

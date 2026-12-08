@@ -34,6 +34,7 @@ import {
   updateEntryInDb,
   upsertCategoryInDb,
   upsertPartyInDb,
+  updatePartyInDb,
 } from '@/lib/supabase';
 
 export type BackendStatus = 'connecting' | 'connected' | 'error' | 'unconfigured';
@@ -59,6 +60,11 @@ interface KhataCtx {
   addCategory: (name: string) => Promise<void>;
   deleteCategory: (name: string) => Promise<void>;
   addParty: (category: string, name: string, phone?: string) => Promise<void>;
+  updateParty: (
+    oldCategory: string,
+    oldName: string,
+    next: { category: string; name: string; phone?: string }
+  ) => Promise<void>;
   deleteParty: (category: string, name: string) => Promise<void>;
   allCategoryNames: string[];
   allPartyNames: string[];
@@ -608,6 +614,99 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const updateParty = useCallback(
+    async (
+      oldCategory: string,
+      oldName: string,
+      next: { category: string; name: string; phone?: string }
+    ) => {
+      const cleanOldCat = oldCategory.trim();
+      const cleanOldName = oldName.trim();
+      const cleanNextCat = next.category.trim() || DEFAULT_CATEGORY;
+      const cleanNextName = next.name.trim();
+      const cleanPhone = (next.phone || '').trim();
+      if (!cleanOldCat || !cleanOldName || !cleanNextName) return;
+
+      const oldCKey = cleanOldCat.toLowerCase();
+      const oldPKey = cleanOldName.toLowerCase();
+      const nextCKey = cleanNextCat.toLowerCase();
+      const nextPKey = cleanNextName.toLowerCase();
+
+      setState(s => {
+        const catExists = s.categories.some(
+          c => c.name.trim().toLowerCase() === nextCKey
+        );
+        const nextCategories = catExists
+          ? s.categories
+          : [...s.categories, { name: cleanNextCat }];
+
+        let matchedExisting = false;
+        const mappedParties = s.parties.map(p => {
+          if (
+            p.category.trim().toLowerCase() === oldCKey &&
+            p.name.trim().toLowerCase() === oldPKey
+          ) {
+            matchedExisting = true;
+            return { category: cleanNextCat, name: cleanNextName, phone: cleanPhone };
+          }
+          return p;
+        });
+
+        const dedupedParties = matchedExisting
+          ? mappedParties.filter((p, idx, arr) => {
+              const key = `${p.category.trim().toLowerCase()}::${p.name.trim().toLowerCase()}`;
+              return (
+                arr.findIndex(
+                  x =>
+                    `${x.category.trim().toLowerCase()}::${x.name.trim().toLowerCase()}` ===
+                    key
+                ) === idx
+              );
+            })
+          : [
+              ...mappedParties.filter(
+                p =>
+                  !(
+                    p.category.trim().toLowerCase() === nextCKey &&
+                    p.name.trim().toLowerCase() === nextPKey
+                  )
+              ),
+              { category: cleanNextCat, name: cleanNextName, phone: cleanPhone },
+            ];
+
+        const nextEntries = s.entries.map(e => {
+          if (
+            e.category.trim().toLowerCase() === oldCKey &&
+            e.party.trim().toLowerCase() === oldPKey
+          ) {
+            return { ...e, category: cleanNextCat, party: cleanNextName };
+          }
+          return e;
+        });
+
+        return {
+          ...s,
+          categories: nextCategories,
+          parties: dedupedParties,
+          entries: nextEntries,
+        };
+      });
+
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await updatePartyInDb(cleanOldCat, cleanOldName, {
+            category: cleanNextCat,
+            name: cleanNextName,
+            phone: cleanPhone,
+          });
+        } catch (err) {
+          console.error('Failed to update party in Supabase:', err);
+        }
+      }
+    },
+    []
+  );
+
   const deleteParty = useCallback(async (category: string, name: string) => {
     const cleanCategory = category.trim();
     const cleanName = name.trim();
@@ -666,6 +765,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         addCategory,
         deleteCategory,
         addParty,
+        updateParty,
         deleteParty,
         allCategoryNames,
         allPartyNames,
