@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Banknote, Landmark, Plus } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { DEFAULT_CATEGORY, isoDate } from '@/lib/store';
-import { DangerBtn, GrabHandle, PrimaryBtn, Sheet } from '@/components/ui';
+import { DangerBtn, PrimaryBtn, Sheet } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry, EntryType } from '@/lib/types';
 
@@ -38,7 +38,6 @@ export default function AddEntrySheet({
           : 'Log money received or paid in seconds'
       }
     >
-      <GrabHandle />
       <AddEntrySheetForm
         key={formKey}
         initialType={initialType}
@@ -190,18 +189,18 @@ function AddEntrySheetForm({
 
       {/* Hero Amount Box */}
       <div
-        className={`rounded-2xl border p-4 text-center transition-colors ${
+        className={`rounded-2xl bg-[var(--background)] border p-4 text-center transition-colors ${
           type === 'in'
-            ? 'bg-[var(--emerald-soft)]/50 border-[var(--emerald-border)]'
-            : 'bg-[var(--rose-soft)]/50 border-[var(--rose-border)]'
+            ? 'border-[var(--emerald-border)] focus-within:border-[var(--emerald)]'
+            : 'border-[var(--rose-border)] focus-within:border-[var(--rose)]'
         }`}
       >
-        <div className="text-xs font-medium text-[var(--muted-foreground)] mb-1">
+        <div className="text-xs font-medium text-[var(--muted-foreground)] mb-1.5">
           {type === 'in' ? 'Amount Received (+)' : 'Amount Paid / Spent (-)'}
         </div>
-        <div className="flex items-center justify-center gap-1">
+        <div className="inline-flex items-baseline justify-center gap-1 max-w-full">
           <span
-            className="text-2xl font-bold"
+            className="text-2xl font-bold select-none"
             style={{ color: type === 'in' ? 'var(--emerald)' : 'var(--rose)' }}
           >
             ₹
@@ -213,8 +212,11 @@ function AddEntrySheetForm({
             onChange={e => setAmount(e.target.value)}
             placeholder="0"
             autoFocus={!editEntry}
-            className="num w-44 text-3xl sm:text-4xl font-bold border-0 outline-none bg-transparent text-center placeholder:opacity-40"
-            style={{ color: type === 'in' ? 'var(--emerald)' : 'var(--rose)' }}
+            className="num text-4xl font-bold border-0 outline-none bg-transparent appearance-none text-center p-0 m-0 placeholder:text-[var(--muted-foreground)]/45"
+            style={{
+              width: `${Math.min(12, Math.max(1.5, (amount || '0').length + 0.6))}ch`,
+              color: type === 'in' ? 'var(--emerald)' : 'var(--rose)',
+            }}
           />
         </div>
       </div>
@@ -363,27 +365,27 @@ function AddEntrySheetForm({
       </div>
 
       {/* Date & Note */}
-      <div className="grid grid-cols-[140px_1fr] gap-2">
-        <div>
-          <label className="block text-[11px] font-medium text-[var(--muted-foreground)] mb-1">
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="min-w-0">
+          <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
             Date
           </label>
           <input
             type="date"
             value={date}
             onChange={e => setDate(e.target.value)}
-            className="w-full h-10 bg-[var(--background)] border border-[var(--input)] rounded-xl px-2.5 text-xs font-semibold text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+            className="w-full min-w-0 h-10 bg-[var(--background)] border border-[var(--input)] rounded-xl px-3 text-xs font-semibold text-[var(--foreground)] outline-none focus:border-[var(--ring)] appearance-none"
           />
         </div>
-        <div>
-          <label className="block text-[11px] font-medium text-[var(--muted-foreground)] mb-1">
+        <div className="min-w-0">
+          <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
             Note (Optional)
           </label>
           <input
             value={note}
             onChange={e => setNote(e.target.value)}
             placeholder="Bill no. or details..."
-            className="w-full h-10 bg-[var(--background)] border border-[var(--input)] rounded-xl px-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
+            className="w-full min-w-0 h-10 bg-[var(--background)] border border-[var(--input)] rounded-xl px-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
           />
         </div>
       </div>

@@ -332,7 +332,7 @@ export function ComboField({
 /** Grab handle for bottom sheets */
 export function GrabHandle() {
   return (
-    <div className="flex justify-center mb-3.5 pt-1">
+    <div className="flex justify-center pt-1 pb-2.5">
       <div className="w-10 h-1 rounded-full bg-[var(--border)]" />
     </div>
   );
@@ -373,13 +373,14 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-hidden={!open}
-        className={`fixed left-0 right-0 bottom-0 max-w-[500px] mx-auto bg-[var(--card)] border-t border-x border-[var(--border)] rounded-t-3xl px-5 pt-2.5 z-50 max-h-[92dvh] overflow-y-auto overscroll-contain shadow-[var(--shadow-lg)] transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
+        className={`fixed left-0 right-0 bottom-0 max-w-[500px] mx-auto bg-[var(--card)] border-t border-x border-[var(--border)] rounded-t-3xl px-5 pt-2 z-50 max-h-[92dvh] overflow-y-auto overscroll-contain shadow-[var(--shadow-lg)] transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
           open
             ? 'translate-y-0 visible pointer-events-auto'
             : 'translate-y-[105%] invisible pointer-events-none'
         }`}
         style={{ paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
       >
+        <GrabHandle />
         {(title || description) && (
           <div className="flex items-start justify-between gap-3 mb-4 pb-3 border-b border-[var(--border)]">
             <div>

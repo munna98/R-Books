@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { FolderKanban, Phone, Plus, User } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { GrabHandle, PrimaryBtn, Sheet } from '@/components/ui';
+import { PrimaryBtn, Sheet } from '@/components/ui';
 import { DEFAULT_CATEGORY, isoDate } from '@/lib/store';
 
 export type LedgerCreateMode = 'category' | 'party';
@@ -33,7 +33,6 @@ export default function AddPartySheet({
           : 'Categories classify how you group and treat different accounts'
       }
     >
-      <GrabHandle />
       <AddPartySheetForm
         key={formKey}
         mode={effectiveMode}

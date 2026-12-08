@@ -21,7 +21,7 @@ import {
 import { useKhata } from '@/context/KhataContext';
 import { formatDDMMYYYY, inr, isoDate } from '@/lib/store';
 import { shareStatementImage } from '@/lib/statementImage';
-import { Badge, Button, Card, EmptyState, GrabHandle, PrimaryBtn, Sheet } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, PrimaryBtn, Sheet } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry } from '@/lib/types';
 
@@ -581,8 +581,6 @@ export default function StatementsView({
         title="Statement Filters"
         description="Narrow down entries by date, category, account, or payment mode"
       >
-        <GrabHandle />
-
         {activeFilterCount > 0 && (
           <div className="flex justify-end mb-3">
             <button

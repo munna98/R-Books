@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowDownLeft, Banknote, FolderKanban, Landmark, ReceiptText, Sparkles } from 'lucide-react';
-import { GrabHandle, PrimaryBtn, Sheet } from '@/components/ui';
+import { PrimaryBtn, Sheet } from '@/components/ui';
 
 export default function QuickGuideSheet({
   open,
@@ -59,8 +59,6 @@ export default function QuickGuideSheet({
       title="How R Books works"
       description="A quick 30-second guide to managing your ledger"
     >
-      <GrabHandle />
-
       <div className="space-y-3 mb-5">
         {steps.map(step => (
           <div
