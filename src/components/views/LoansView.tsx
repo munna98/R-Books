@@ -1,20 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  FolderKanban,
-  User,
-  Check,
-  Trash2,
-  Pencil,
-  Search,
-  Copy,
+  ArrowDownLeft,
+  ArrowUpRight,
   CheckCheck,
+  ChevronDown,
+  Copy,
+  FolderKanban,
+  Pencil,
+  Phone,
   Plus,
+  Search,
+  Share2,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { formatDDMMYYYY, inr } from '@/lib/store';
-import { Card, ListRow } from '@/components/ui';
+import { sharePartyPdfToWhatsApp } from '@/lib/partyPdf';
+import { Badge, Button, Card, ConfirmDialog, EmptyState } from '@/components/ui';
 import AddPartySheet, { type LedgerCreateMode } from '@/components/sheets/AddPartySheet';
 import type { CategorySummary, Entry, EntryType, PartySummary } from '@/lib/types';
 
@@ -23,17 +30,17 @@ function isOwnerParty(partyKey: string): boolean {
 }
 
 function formatNetLabel(netVal: number, isOwner: boolean): string {
-  if (Math.abs(netVal) < 0.005) return 'Settled ✓';
+  if (Math.abs(netVal) < 0.005) return 'Settled';
   if (isOwner) {
     return netVal < 0 ? `Biz owes ${inr(-netVal)}` : `You owe ${inr(netVal)}`;
   }
-  return netVal > 0 ? `+${inr(netVal)}` : `-${inr(Math.abs(netVal))}`;
+  return netVal > 0 ? `Owes you ${inr(netVal)}` : `You owe ${inr(Math.abs(netVal))}`;
 }
 
 function netColor(netVal: number, isOwner: boolean): string {
-  if (Math.abs(netVal) < 0.005) return 'var(--green)';
-  if (isOwner) return netVal < 0 ? 'var(--green)' : 'var(--red)';
-  return netVal > 0 ? 'var(--green)' : 'var(--red)';
+  if (Math.abs(netVal) < 0.005) return 'var(--emerald)';
+  if (isOwner) return netVal < 0 ? 'var(--emerald)' : 'var(--rose)';
+  return netVal > 0 ? 'var(--emerald)' : 'var(--rose)';
 }
 
 export default function LoansView({
@@ -44,16 +51,42 @@ export default function LoansView({
   openEdit: (entry: Entry) => void;
 }) {
   const { categories, parties, deleteEntry, deleteCategory, deleteParty } = useKhata();
-  const [openCatKey, setOpenCatKey] = useState<string | null>(null);
+  const [selectedCatKey, setSelectedCatKey] = useState<string>('all');
   const [openPartyKey, setOpenPartyKey] = useState<string | null>(null);
   const [armEntryId, setArmEntryId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [addSheetOpen, setAddSheetOpen] = useState(false);
-  const [addMode, setAddMode] = useState<LedgerCreateMode>('category');
+  const [addMode, setAddMode] = useState<LedgerCreateMode>('party');
   const [addInitialCategory, setAddInitialCategory] = useState('');
+  const [partyToDelete, setPartyToDelete] = useState<PartySummary | null>(null);
+  const [categoryToDelete, setCategoryToDelete] = useState<CategorySummary | null>(null);
+  const [copiedCat, setCopiedCat] = useState(false);
+
+  const activeCategory = useMemo(
+    () =>
+      selectedCatKey === 'all'
+        ? null
+        : categories.find(c => c.key === selectedCatKey) || null,
+    [categories, selectedCatKey]
+  );
+
+  // Scope parties to selected category (or all parties)
+  const scopedParties = useMemo(() => {
+    const base = activeCategory ? activeCategory.parties : parties;
+    return [...base].sort((a, b) => {
+      const aOwner = isOwnerParty(a.key);
+      const bOwner = isOwnerParty(b.key);
+      if (aOwner !== bOwner) return aOwner ? -1 : 1;
+      return (
+        b.count - a.count ||
+        Math.abs(b.net) - Math.abs(a.net) ||
+        a.name.localeCompare(b.name)
+      );
+    });
+  }, [activeCategory, parties]);
 
   // Exclude Owner/Myself parties from receivables/payables totals
-  const nonOwnerParties = parties.filter(p => !isOwnerParty(p.key));
+  const nonOwnerParties = scopedParties.filter(p => !isOwnerParty(p.key));
 
   const rec = nonOwnerParties
     .filter(p => p.net > 0.004)
@@ -62,6 +95,17 @@ export default function LoansView({
   const pay = nonOwnerParties
     .filter(p => p.net < -0.004)
     .reduce((n, p) => n - p.net, 0);
+
+  const q = search.trim().toLowerCase();
+  const filteredParties = useMemo(() => {
+    if (!q) return scopedParties;
+    return scopedParties.filter(
+      p =>
+        p.name.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        (p.phone && p.phone.includes(q))
+    );
+  }, [scopedParties, q]);
 
   function handleDelEntry(id: number) {
     if (armEntryId !== id) {
@@ -78,344 +122,11 @@ export default function LoansView({
     setAddSheetOpen(true);
   }
 
-  const q = search.trim().toLowerCase();
-  const filteredCategories = categories.filter(
-    cat =>
-      !q ||
-      cat.name.toLowerCase().includes(q) ||
-      cat.parties.some(
-        p => p.name.toLowerCase().includes(q) || (p.phone && p.phone.includes(q))
-      )
-  );
-
-  return (
-    <div style={{ padding: '16px 16px 20px' }}>
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-end',
-          margin: '4px 0 14px',
-        }}
-      >
-        <div>
-          <h2 style={{ fontWeight: 800, fontSize: '1.4rem', margin: 0 }}>
-            Categories &amp; Parties
-          </h2>
-          <div style={{ fontSize: '.76rem', color: 'var(--mute)', marginTop: 2 }}>
-            {categories.length} {categories.length === 1 ? 'Category' : 'Categories'} ·{' '}
-            {parties.length} {parties.length === 1 ? 'Party' : 'Parties'}
-          </div>
-        </div>
-      </div>
-
-      {/* Summary card for receivables / payables across parties */}
-      <Card
-        style={{
-          padding: '16px 20px',
-          display: 'flex',
-          justifyContent: 'space-around',
-          textAlign: 'center',
-          marginBottom: 12,
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>
-            You&apos;ll get
-          </div>
-          <div
-            className="num"
-            style={{ fontWeight: 700, fontSize: '1.2rem', color: 'var(--green)' }}
-          >
-            {inr(rec)}
-          </div>
-        </div>
-        <div style={{ width: 1, background: 'var(--line)' }} />
-        <div>
-          <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>
-            You owe
-          </div>
-          <div
-            className="num"
-            style={{ fontWeight: 700, fontSize: '1.2rem', color: 'var(--red)' }}
-          >
-            {inr(pay)}
-          </div>
-        </div>
-      </Card>
-
-      {/* 2-Button Creation Bar: Category vs Party */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        <button
-          type="button"
-          onClick={() => openCreateSheet('category')}
-          style={{
-            flex: 1,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            background: 'var(--accent)',
-            color: '#ffffff',
-            border: 0,
-            padding: '11px 10px',
-            borderRadius: 12,
-            fontWeight: 700,
-            fontSize: '.84rem',
-            cursor: 'pointer',
-            boxShadow: '0 2px 8px rgba(30,58,138,0.22)',
-          }}
-        >
-          <FolderKanban size={15} />
-          <span>+ Category</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => openCreateSheet('party')}
-          style={{
-            flex: 1,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            background: 'rgba(30, 58, 138, 0.08)',
-            color: 'var(--accent)',
-            border: '1.5px solid rgba(30, 58, 138, 0.25)',
-            padding: '11px 10px',
-            borderRadius: 12,
-            fontWeight: 700,
-            fontSize: '.84rem',
-            cursor: 'pointer',
-          }}
-        >
-          <User size={15} />
-          <span>+ Party</span>
-        </button>
-      </div>
-
-      {/* Search Input */}
-      {(categories.length > 1 || parties.length > 2) && (
-        <div style={{ position: 'relative', marginBottom: 10 }}>
-          <Search
-            size={15}
-            style={{ position: 'absolute', left: 12, top: 12, color: 'var(--mute)' }}
-          />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search Category, Party, or phone..."
-            style={{
-              width: '100%',
-              padding: '9px 12px 9px 36px',
-              borderRadius: 12,
-              background: 'var(--card)',
-              border: '1px solid var(--line)',
-              fontSize: '.88rem',
-              color: 'var(--ink)',
-            }}
-          />
-        </div>
-      )}
-
-      {categories.length === 0 ? (
-        <div style={{ textAlign: 'center', color: 'var(--mute)', padding: '48px 16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
-            <FolderKanban size={48} strokeWidth={1.5} color="var(--mute)" />
-          </div>
-          <div style={{ fontWeight: 600 }}>No Categories yet.</div>
-          <div style={{ fontSize: '.85rem', marginTop: 4 }}>
-            Tap <b>+ Category</b> above to create your first category, then add parties inside it.
-          </div>
-        </div>
-      ) : filteredCategories.length === 0 ? (
-        <div style={{ textAlign: 'center', color: 'var(--mute)', padding: '32px 16px', fontSize: '.88rem' }}>
-          No matching Categories or Parties.
-        </div>
-      ) : (
-        <Card>
-          {filteredCategories.map((cat, i) => {
-            const settled = Math.abs(cat.net) < 0.005;
-            const hasMatchingPartySearch =
-              Boolean(q) &&
-              cat.parties.some(
-                p => p.name.toLowerCase().includes(q) || (p.phone && p.phone.includes(q))
-              );
-            const isOpen = openCatKey === cat.key || hasMatchingPartySearch;
-            const hue = [...cat.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
-
-            return (
-              <div key={cat.key}>
-                <ListRow
-                  icon={
-                    <span
-                      style={{
-                        width: 42,
-                        height: 42,
-                        borderRadius: 12,
-                        background: `hsl(${hue} 55% 50% / .16)`,
-                        display: 'grid',
-                        placeItems: 'center',
-                        fontWeight: 800,
-                        color: `hsl(${hue} 55% 36%)`,
-                        fontSize: '1rem',
-                      }}
-                    >
-                      {cat.name[0].toUpperCase()}
-                    </span>
-                  }
-                  title={
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span>{cat.name}</span>
-                      <span
-                        style={{
-                          fontSize: '.64rem',
-                          fontWeight: 700,
-                          padding: '1px 6px',
-                          borderRadius: 10,
-                          background: 'rgba(30, 58, 138, 0.08)',
-                          color: 'var(--accent)',
-                        }}
-                      >
-                        {cat.parties.length} {cat.parties.length === 1 ? 'party' : 'parties'}
-                      </span>
-                    </span>
-                  }
-                  sub={
-                    cat.count === 0 ? (
-                      <span>
-                        {cat.parties.length === 0
-                          ? 'No parties yet'
-                          : 'No entries recorded yet'}
-                      </span>
-                    ) : settled ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <Check size={13} strokeWidth={2.5} color="var(--green)" /> Settled · {cat.count}{' '}
-                        {cat.count === 1 ? 'entry' : 'entries'}
-                      </span>
-                    ) : (
-                      <span>
-                        {cat.net > 0 ? 'Net receivable' : 'Net payable'} · {cat.count}{' '}
-                        {cat.count === 1 ? 'entry' : 'entries'}
-                      </span>
-                    )
-                  }
-                  style={{
-                    borderBottom:
-                      i < filteredCategories.length - 1 || isOpen ? '1px solid var(--line)' : 'none',
-                  }}
-                  onClick={() => setOpenCatKey(openCatKey === cat.key ? null : cat.key)}
-                  right={
-                    <span
-                      className="num"
-                      style={{
-                        fontWeight: 700,
-                        fontSize: '.95rem',
-                        color:
-                          cat.count === 0
-                            ? 'var(--mute)'
-                            : settled
-                            ? 'var(--green)'
-                            : cat.net > 0
-                            ? 'var(--green)'
-                            : 'var(--red)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 2,
-                      }}
-                    >
-                      {cat.count === 0 ? (
-                        '—'
-                      ) : settled ? (
-                        <Check size={18} strokeWidth={2.5} color="var(--green)" />
-                      ) : (
-                        inr(Math.abs(cat.net))
-                      )}
-                    </span>
-                  }
-                />
-                {isOpen && (
-                  <CategoryDetails
-                    cat={cat}
-                    searchQuery={q}
-                    openPartyKey={openPartyKey}
-                    setOpenPartyKey={setOpenPartyKey}
-                    armEntryId={armEntryId}
-                    onDelEntry={handleDelEntry}
-                    onDeleteCategory={() => {
-                      deleteCategory(cat.name);
-                      setOpenCatKey(null);
-                    }}
-                    onDeleteParty={partyName => deleteParty(cat.name, partyName)}
-                    openAdd={openAdd}
-                    openEdit={openEdit}
-                    onAddParty={() => openCreateSheet('party', cat.name)}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </Card>
-      )}
-
-      {/* Create Category / Party Sheet */}
-      <AddPartySheet
-        open={addSheetOpen}
-        initialMode={addMode}
-        initialCategory={addInitialCategory}
-        onClose={() => {
-          setAddSheetOpen(false);
-          setAddInitialCategory('');
-        }}
-      />
-    </div>
-  );
-}
-
-function CategoryDetails({
-  cat,
-  searchQuery,
-  openPartyKey,
-  setOpenPartyKey,
-  armEntryId,
-  onDelEntry,
-  onDeleteCategory,
-  onDeleteParty,
-  openAdd,
-  openEdit,
-  onAddParty,
-}: {
-  cat: CategorySummary;
-  searchQuery: string;
-  openPartyKey: string | null;
-  setOpenPartyKey: (k: string | null) => void;
-  armEntryId: number | null;
-  onDelEntry: (id: number) => void;
-  onDeleteCategory: () => void;
-  onDeleteParty: (partyName: string) => void;
-  openAdd: (type: EntryType, category?: string, party?: string) => void;
-  openEdit: (entry: Entry) => void;
-  onAddParty: () => void;
-}) {
-  const [copiedCat, setCopiedCat] = useState(false);
-  const [confirmDeleteCat, setConfirmDeleteCat] = useState(false);
-  const [armPartyKey, setArmPartyKey] = useState<string | null>(null);
-  const settled = Math.abs(cat.net) < 0.005;
-
-  const visibleParties = searchQuery
-    ? cat.parties.filter(
-        p =>
-          cat.name.toLowerCase().includes(searchQuery) ||
-          p.name.toLowerCase().includes(searchQuery) ||
-          (p.phone && p.phone.includes(searchQuery))
-      )
-    : cat.parties;
-
-  function copyCategorySummary() {
+  function copyCategorySummary(cat: CategorySummary) {
+    const settled = Math.abs(cat.net) < 0.005;
     const partyLines =
       cat.parties.length > 0
-        ? '\nParties:\n' +
+        ? '\nAccounts:\n' +
           cat.parties
             .map(
               p =>
@@ -432,7 +143,7 @@ function CategoryDetails({
       `Net Balance: ${
         settled ? 'Settled' : cat.net > 0 ? `+${inr(cat.net)}` : `-${inr(Math.abs(cat.net))}`
       }\n` +
-      `Parties: ${cat.parties.length} · Entries: ${cat.count}` +
+      `Accounts: ${cat.parties.length} · Entries: ${cat.count}` +
       partyLines;
 
     if (navigator.clipboard) {
@@ -443,347 +154,413 @@ function CategoryDetails({
   }
 
   return (
-    <div
-      style={{
-        padding: '10px 14px 14px',
-        borderBottom: '1px solid var(--line)',
-        background: 'rgba(0,0,0,0.015)',
-      }}
-    >
-      {/* Category Header Row */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 8,
-          marginBottom: 10,
-        }}
+    <div className="p-4 space-y-4">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)] m-0">
+            Accounts
+          </h1>
+          <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
+            {parties.length} {parties.length === 1 ? 'account' : 'accounts'} across{' '}
+            {categories.length} {categories.length === 1 ? 'category' : 'categories'} · Tap any account to view ledger
+          </p>
+        </div>
+      </div>
+
+      {/* Summary Cards: You'll Get vs You Owe */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <Card className="p-3.5">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-xs font-medium text-[var(--muted-foreground)]">
+              You&apos;ll Get
+            </span>
+            <span className="w-6 h-6 rounded-lg bg-[var(--emerald-soft)] text-[var(--emerald)] grid place-items-center">
+              <ArrowDownLeft size={14} />
+            </span>
+          </div>
+          <div className="num text-lg font-bold" style={{ color: 'var(--emerald)' }}>
+            {inr(rec)}
+          </div>
+          <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
+            {activeCategory ? `In ${activeCategory.name}` : 'Owed to you'}
+          </div>
+        </Card>
+
+        <Card className="p-3.5">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-xs font-medium text-[var(--muted-foreground)]">
+              You Owe
+            </span>
+            <span className="w-6 h-6 rounded-lg bg-[var(--rose-soft)] text-[var(--rose)] grid place-items-center">
+              <ArrowUpRight size={14} />
+            </span>
+          </div>
+          <div className="num text-lg font-bold" style={{ color: 'var(--rose)' }}>
+            {inr(pay)}
+          </div>
+          <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
+            {activeCategory ? `In ${activeCategory.name}` : 'Pending to pay back'}
+          </div>
+        </Card>
+      </div>
+
+      {/* Primary Action: Add New Account (Categories are secondary tags/filters) */}
+      <Button
+        variant="default"
+        size="lg"
+        className="w-full"
+        onClick={() => openCreateSheet('party', activeCategory?.name || '')}
       >
-        <span style={{ fontSize: '.78rem', color: 'var(--mute)', fontWeight: 600 }}>
-          Category Summary · {cat.count} {cat.count === 1 ? 'entry' : 'entries'}
+        <UserPlus size={16} />
+        <span>
+          {activeCategory ? `Add Account to ${activeCategory.name}` : 'Add New Account'}
         </span>
+      </Button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button
-            type="button"
-            onClick={copyCategorySummary}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              fontSize: '.75rem',
-              padding: '3px 8px',
-              borderRadius: 8,
-              background: 'var(--bg)',
-              border: '1px solid var(--line)',
-              color: copiedCat ? 'var(--green)' : 'var(--mute)',
-              cursor: 'pointer',
-            }}
+      {/* Category Filter Chips — How you classify & treat different parties */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+            Filter by Category
+          </span>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => openCreateSheet('category')}
           >
-            {copiedCat ? <CheckCheck size={12} /> : <Copy size={12} />}
-            <span>{copiedCat ? 'Copied' : 'Share'}</span>
-          </button>
-
+            <Plus size={12} />
+            <span>New Category</span>
+          </Button>
+        </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
           <button
             type="button"
             onClick={() => {
-              if (!confirmDeleteCat) {
-                setConfirmDeleteCat(true);
-                return;
-              }
-              onDeleteCategory();
+              setSelectedCatKey('all');
+              setCopiedCat(false);
             }}
-            title="Delete Category"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              fontSize: '.74rem',
-              fontWeight: 700,
-              padding: '3px 8px',
-              borderRadius: 8,
-              background: confirmDeleteCat ? 'rgba(239,68,68,0.12)' : 'var(--bg)',
-              border: `1px solid ${confirmDeleteCat ? 'var(--red)' : 'var(--line)'}`,
-              color: confirmDeleteCat ? 'var(--red)' : 'var(--mute)',
-              cursor: 'pointer',
-            }}
+            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+              !activeCategory
+                ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+            }`}
           >
-            <Trash2 size={12} />
-            {confirmDeleteCat && (
-              <span>
-                {cat.parties.length > 0
-                  ? `Delete + ${cat.parties.length} parties?`
-                  : 'Confirm?'}
-              </span>
-            )}
+            <span>All Accounts</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                !activeCategory
+                  ? 'bg-white/20 text-[var(--primary-foreground)]'
+                  : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
+              }`}
+            >
+              {parties.length}
+            </span>
           </button>
-        </div>
-      </div>
 
-      {/* Category 3-Column Summary */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr 1.2fr',
-          gap: 6,
-          background: 'var(--bg)',
-          borderRadius: 12,
-          padding: '8px 10px',
-          marginBottom: 12,
-          textAlign: 'center',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase', letterSpacing: '.4px' }}>
-            Total Paid
-          </div>
-          <div className="num" style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--red)', marginTop: 1 }}>
-            {inr(cat.totalOut)}
-          </div>
-        </div>
-        <div style={{ borderLeft: '1px solid var(--line)', borderRight: '1px solid var(--line)' }}>
-          <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase', letterSpacing: '.4px' }}>
-            Total Got
-          </div>
-          <div className="num" style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--green)', marginTop: 1 }}>
-            {inr(cat.totalIn)}
-          </div>
-        </div>
-        <div>
-          <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase', letterSpacing: '.4px' }}>
-            Net
-          </div>
-          <div
-            className="num"
-            style={{
-              fontWeight: 700,
-              fontSize: '.9rem',
-              color: settled ? 'var(--green)' : cat.net > 0 ? 'var(--green)' : 'var(--red)',
-              marginTop: 1,
-            }}
-          >
-            {settled ? 'Settled ✓' : cat.net > 0 ? `+${inr(cat.net)}` : `-${inr(Math.abs(cat.net))}`}
-          </div>
-        </div>
-      </div>
-
-      {/* Parties under Category */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: 8,
-        }}
-      >
-        <span
-          style={{
-            fontSize: '.72rem',
-            fontWeight: 700,
-            color: 'var(--mute)',
-            textTransform: 'uppercase',
-            letterSpacing: '.4px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-          }}
-        >
-          <User size={12} />
-          <span>Parties ({cat.parties.length})</span>
-        </span>
-        <button
-          type="button"
-          onClick={onAddParty}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 3,
-            fontSize: '.74rem',
-            fontWeight: 700,
-            padding: '4px 9px',
-            borderRadius: 8,
-            background: 'rgba(30, 58, 138, 0.08)',
-            border: '1px solid rgba(30, 58, 138, 0.2)',
-            color: 'var(--accent)',
-            cursor: 'pointer',
-          }}
-        >
-          <Plus size={12} />
-          <span>Add Party</span>
-        </button>
-      </div>
-
-      {visibleParties.length === 0 ? (
-        <div
-          style={{
-            fontSize: '.82rem',
-            color: 'var(--mute)',
-            padding: '14px 12px',
-            textAlign: 'center',
-            background: 'var(--card)',
-            borderRadius: 10,
-            border: '1px dashed var(--line)',
-          }}
-        >
-          No parties in this category yet. Tap <b>+ Add Party</b> to record entries.
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {visibleParties.map(party => {
-            const owner = isOwnerParty(party.key);
-            const isPartyOpen = openPartyKey === party.compositeKey;
-            const isArmed = armPartyKey === party.compositeKey;
-
+          {categories.map(cat => {
+            const isSelected = activeCategory?.key === cat.key;
             return (
+              <button
+                key={cat.key}
+                type="button"
+                onClick={() => {
+                  setSelectedCatKey(cat.key);
+                  setCopiedCat(false);
+                }}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  isSelected
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
+              >
+                <span>{cat.name}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                    isSelected
+                      ? 'bg-white/20 text-[var(--primary-foreground)]'
+                      : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
+                  }`}
+                >
+                  {cat.parties.length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Selected Category Summary & Management Bar */}
+      {activeCategory && (
+        <Card className="p-3.5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <FolderKanban size={14} className="text-[var(--accent-foreground)] shrink-0" />
+                <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                  {activeCategory.name}
+                </span>
+              </div>
+              <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
+                {activeCategory.parties.length}{' '}
+                {activeCategory.parties.length === 1 ? 'account' : 'accounts'} ·{' '}
+                {activeCategory.count} {activeCategory.count === 1 ? 'entry' : 'entries'}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => copyCategorySummary(activeCategory)}
+                className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+              >
+                {copiedCat ? (
+                  <CheckCheck size={12} className="text-[var(--emerald)]" />
+                ) : (
+                  <Copy size={12} />
+                )}
+                <span>{copiedCat ? 'Copied' : 'Copy'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCategoryToDelete(activeCategory)}
+                title={`Delete Category ${activeCategory.name}`}
+                aria-label={`Delete Category ${activeCategory.name}`}
+                className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] transition-colors"
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 bg-[var(--background)] border border-[var(--border)] rounded-xl p-2.5 text-center">
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                Paid Out
+              </div>
+              <div className="num font-bold text-sm mt-0.5" style={{ color: 'var(--rose)' }}>
+                {inr(activeCategory.totalOut)}
+              </div>
+            </div>
+            <div className="border-x border-[var(--border)]">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                Got In
+              </div>
+              <div className="num font-bold text-sm mt-0.5" style={{ color: 'var(--emerald)' }}>
+                {inr(activeCategory.totalIn)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                Net
+              </div>
               <div
-                key={party.compositeKey}
+                className="num font-bold text-sm mt-0.5"
                 style={{
-                  borderRadius: 12,
-                  background: 'var(--card)',
-                  border: `1px solid ${isPartyOpen ? 'var(--accent)' : 'var(--line)'}`,
-                  overflow: 'hidden',
+                  color:
+                    Math.abs(activeCategory.net) < 0.005
+                      ? 'var(--emerald)'
+                      : activeCategory.net > 0
+                      ? 'var(--emerald)'
+                      : 'var(--rose)',
                 }}
               >
-                {/* Party Summary Row */}
+                {Math.abs(activeCategory.net) < 0.005
+                  ? 'Settled'
+                  : activeCategory.net > 0
+                  ? `+${inr(activeCategory.net)}`
+                  : `-${inr(Math.abs(activeCategory.net))}`}
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Search Bar */}
+      {scopedParties.length > 0 && (
+        <div className="relative flex items-center">
+          <Search
+            size={15}
+            className="absolute left-3 text-[var(--muted-foreground)] pointer-events-none"
+          />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder={
+              activeCategory
+                ? `Search accounts in ${activeCategory.name}...`
+                : 'Search account, category, or phone...'
+            }
+            className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Accounts List */}
+      {scopedParties.length === 0 ? (
+        <EmptyState
+          icon={<Users size={22} />}
+          title={
+            activeCategory
+              ? `No accounts in "${activeCategory.name}" yet`
+              : 'No accounts added yet'
+          }
+          description={
+            activeCategory
+              ? `Add customers, suppliers, expenses, or contacts under "${activeCategory.name}" to track their balance.`
+              : 'Add an account (like a customer, supplier, expense, or staff member) to start tracking balances.'
+          }
+          action={
+            <Button
+              variant="default"
+              size="md"
+              onClick={() => openCreateSheet('party', activeCategory?.name || '')}
+            >
+              <Plus size={15} />
+              Add first account
+            </Button>
+          }
+        />
+      ) : filteredParties.length === 0 ? (
+        <EmptyState
+          icon={<Search size={20} />}
+          title="No matching accounts"
+          description="Try a different account name, category, or phone number."
+          action={
+            <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+              Clear search
+            </Button>
+          }
+        />
+      ) : (
+        <div className="space-y-2.5">
+          {filteredParties.map(party => {
+            const owner = isOwnerParty(party.key);
+            const isPartyOpen = openPartyKey === party.compositeKey;
+            const hue = [...party.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
+
+            return (
+              <Card
+                key={party.compositeKey}
+                className={isPartyOpen ? 'border-[var(--ring)]' : ''}
+              >
+                {/* Party Card Header */}
                 <div
                   onClick={() =>
                     setOpenPartyKey(isPartyOpen ? null : party.compositeKey)
                   }
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '10px 12px',
-                    cursor: 'pointer',
-                  }}
+                  className="flex items-center justify-between gap-2.5 p-3.5 cursor-pointer hover:bg-[var(--muted)]/35 transition-colors"
                 >
-                  <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div
+                      className="w-10 h-10 rounded-xl grid place-items-center font-bold text-sm shrink-0"
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontWeight: 700,
-                        fontSize: '.9rem',
+                        background: `hsl(${hue} 58% 50% / 0.14)`,
+                        color: `hsl(${hue} 58% 40%)`,
                       }}
                     >
-                      <span
-                        style={{
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {party.name}
-                      </span>
-                      {owner && (
-                        <span
-                          style={{
-                            fontSize: '.62rem',
-                            fontWeight: 700,
-                            padding: '1px 6px',
-                            borderRadius: 8,
-                            background: 'rgba(59, 130, 246, 0.14)',
-                            color: 'var(--accent)',
-                            flexShrink: 0,
-                          }}
-                        >
-                          Owner
-                        </span>
-                      )}
+                      {party.name[0]?.toUpperCase() || 'P'}
                     </div>
-                    <div style={{ fontSize: '.72rem', color: 'var(--mute)', marginTop: 1 }}>
-                      {party.count} {party.count === 1 ? 'entry' : 'entries'}
-                      {party.phone ? ` · ${party.phone}` : ''}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                          {party.name}
+                        </span>
+                        {owner && <Badge variant="accent">Owner</Badge>}
+                        {!activeCategory && <Badge variant="secondary">{party.category}</Badge>}
+                      </div>
+
+                      <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)] mt-0.5 flex-wrap">
+                        <span
+                          className="num font-semibold"
+                          style={{ color: netColor(party.net, owner) }}
+                        >
+                          {formatNetLabel(party.net, owner)}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {party.count} {party.count === 1 ? 'entry' : 'entries'}
+                        </span>
+                        {party.phone && (
+                          <a
+                            href={`tel:${party.phone}`}
+                            onClick={e => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 text-[var(--accent-foreground)] hover:underline"
+                          >
+                            <Phone size={10} />
+                            {party.phone}
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <span
-                      className="num"
-                      style={{
-                        fontWeight: 700,
-                        fontSize: '.84rem',
-                        color: netColor(party.net, owner),
-                      }}
-                    >
-                      {formatNetLabel(party.net, owner)}
-                    </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={e => {
                         e.stopPropagation();
-                        openAdd('out', cat.name, party.name);
+                        openAdd('out', party.category, party.name);
                       }}
                       title={`Cash OUT to ${party.name}`}
-                      style={{
-                        padding: '3px 8px',
-                        borderRadius: 7,
-                        fontSize: '.74rem',
-                        fontWeight: 700,
-                        background: 'rgba(239, 68, 68, 0.08)',
-                        border: '1px solid rgba(239, 68, 68, 0.25)',
-                        color: 'var(--red)',
-                        cursor: 'pointer',
-                      }}
+                      className="h-7 px-2 rounded-lg text-xs font-semibold bg-[var(--rose-soft)] border border-[var(--rose-border)] text-[var(--rose)] inline-flex items-center gap-0.5 hover:opacity-85"
                     >
-                      -
+                      <ArrowUpRight size={12} />
+                      <span>Out</span>
                     </button>
+
                     <button
                       type="button"
                       onClick={e => {
                         e.stopPropagation();
-                        openAdd('in', cat.name, party.name);
+                        openAdd('in', party.category, party.name);
                       }}
                       title={`Cash IN from ${party.name}`}
-                      style={{
-                        padding: '3px 8px',
-                        borderRadius: 7,
-                        fontSize: '.74rem',
-                        fontWeight: 700,
-                        background: 'rgba(34, 197, 94, 0.08)',
-                        border: '1px solid rgba(34, 197, 94, 0.25)',
-                        color: 'var(--green)',
-                        cursor: 'pointer',
-                      }}
+                      className="h-7 px-2 rounded-lg text-xs font-semibold bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] inline-flex items-center gap-0.5 hover:opacity-85"
                     >
-                      +
+                      <ArrowDownLeft size={12} />
+                      <span>In</span>
                     </button>
+
                     <button
                       type="button"
                       onClick={e => {
                         e.stopPropagation();
-                        if (!isArmed) {
-                          setArmPartyKey(party.compositeKey);
-                          return;
-                        }
-                        if (isPartyOpen) setOpenPartyKey(null);
-                        setArmPartyKey(null);
-                        onDeleteParty(party.name);
+                        setPartyToDelete(party);
                       }}
-                      title={`Delete Party ${party.name}`}
-                      style={{
-                        padding: '3px 5px',
-                        borderRadius: 7,
-                        fontSize: '.68rem',
-                        fontWeight: 700,
-                        background: isArmed ? 'rgba(239,68,68,0.12)' : 'none',
-                        border: isArmed ? '1px solid var(--red)' : 0,
-                        color: isArmed ? 'var(--red)' : 'var(--mute)',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 2,
-                      }}
+                      title={
+                        party.count > 0
+                          ? `Cannot delete ${party.name} (has ${party.count} transactions)`
+                          : `Delete Account ${party.name}`
+                      }
+                      aria-label={`Delete Account ${party.name}`}
+                      className={`h-7 w-7 rounded-lg inline-flex items-center justify-center transition-colors ${
+                        party.count > 0
+                          ? 'text-[var(--muted-foreground)]/45 hover:bg-[var(--muted)]'
+                          : 'text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:bg-[var(--rose-soft)]'
+                      }`}
                     >
-                      {isArmed ? (
-                        <span>{party.count > 0 ? `Del + ${party.count}?` : 'Del?'}</span>
-                      ) : (
-                        <Trash2 size={12} />
-                      )}
+                      <Trash2 size={13} />
                     </button>
+
+                    <ChevronDown
+                      size={15}
+                      className={`text-[var(--muted-foreground)] transition-transform duration-150 ${
+                        isPartyOpen ? 'rotate-180' : ''
+                      }`}
+                    />
                   </div>
                 </div>
 
@@ -793,16 +570,83 @@ function CategoryDetails({
                     party={party}
                     isOwner={owner}
                     armEntryId={armEntryId}
-                    onDelEntry={onDelEntry}
+                    onDelEntry={handleDelEntry}
                     openAdd={openAdd}
                     openEdit={openEdit}
                   />
                 )}
-              </div>
+              </Card>
             );
           })}
         </div>
       )}
+
+      {/* Create Category / Party Sheet */}
+      <AddPartySheet
+        open={addSheetOpen}
+        initialMode={addMode}
+        initialCategory={addInitialCategory}
+        onClose={() => {
+          setAddSheetOpen(false);
+          setAddInitialCategory('');
+        }}
+      />
+
+      {/* Delete Account Confirmation / Blocked Notice Dialog */}
+      <ConfirmDialog
+        open={Boolean(partyToDelete)}
+        title={
+          partyToDelete && partyToDelete.count > 0
+            ? `Cannot delete "${partyToDelete.name}"`
+            : partyToDelete
+            ? `Delete "${partyToDelete.name}"?`
+            : 'Delete Account?'
+        }
+        description={
+          partyToDelete && partyToDelete.count > 0
+            ? `"${partyToDelete.name}" has ${partyToDelete.count} recorded ${
+                partyToDelete.count === 1 ? 'transaction' : 'transactions'
+              }. Delete all transactions for this account first before removing it.`
+            : `This will remove "${partyToDelete?.name ?? ''}" from "${
+                partyToDelete?.category ?? ''
+              }". This action cannot be undone.`
+        }
+        hideConfirm={Boolean(partyToDelete && partyToDelete.count > 0)}
+        cancelLabel={partyToDelete && partyToDelete.count > 0 ? 'Got it' : 'Cancel'}
+        confirmLabel="Delete Account"
+        onCancel={() => setPartyToDelete(null)}
+        onConfirm={() => {
+          if (!partyToDelete || partyToDelete.count > 0) return;
+          if (openPartyKey === partyToDelete.compositeKey) {
+            setOpenPartyKey(null);
+          }
+          deleteParty(partyToDelete.category, partyToDelete.name);
+          setPartyToDelete(null);
+        }}
+      />
+
+      {/* Delete Category Confirmation Dialog */}
+      <ConfirmDialog
+        open={Boolean(categoryToDelete)}
+        title={categoryToDelete ? `Delete "${categoryToDelete.name}"?` : 'Delete Category?'}
+        description={
+          categoryToDelete && categoryToDelete.parties.length > 0
+            ? `This will permanently delete the "${categoryToDelete.name}" category along with its ${
+                categoryToDelete.parties.length
+              } ${categoryToDelete.parties.length === 1 ? 'account' : 'accounts'} and ${
+                categoryToDelete.count
+              } ${categoryToDelete.count === 1 ? 'entry' : 'entries'}. This action cannot be undone.`
+            : `This will remove the "${categoryToDelete?.name ?? ''}" category. This action cannot be undone.`
+        }
+        confirmLabel="Delete Category"
+        onCancel={() => setCategoryToDelete(null)}
+        onConfirm={() => {
+          if (!categoryToDelete) return;
+          deleteCategory(categoryToDelete.name);
+          setCategoryToDelete(null);
+          setSelectedCatKey('all');
+        }}
+      />
     </div>
   );
 }
@@ -822,214 +666,137 @@ function PartyLedger({
   openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
 }) {
-  const [copied, setCopied] = useState(false);
-  const settled = Math.abs(party.net) < 0.005;
+  const [sharingPdf, setSharingPdf] = useState(false);
+  const [shareNote, setShareNote] = useState<string | null>(null);
 
-  function copyPartySummary() {
-    let statusText = 'Fully Settled';
-    if (!settled) {
-      if (isOwner) {
-        statusText =
-          party.net < 0
-            ? `Business owes you ${inr(-party.net)}`
-            : `You owe business ${inr(party.net)}`;
-      } else {
-        statusText =
-          party.net > 0
-            ? `They owe you ${inr(party.net)}`
-            : `You owe them ${inr(Math.abs(party.net))}`;
+  async function handleSharePdf() {
+    if (sharingPdf) return;
+    setSharingPdf(true);
+    try {
+      const res = await sharePartyPdfToWhatsApp(party, isOwner);
+      if (res.success) {
+        setShareNote(res.method === 'share' ? 'Shared PDF' : 'PDF Saved · WhatsApp');
+        setTimeout(() => setShareNote(null), 2800);
       }
-    }
-
-    const text =
-      `Passbook Statement: ${party.name} (${party.category})\n` +
-      `---------------------------\n` +
-      `${isOwner ? 'Paid into Business' : 'Total Given / Paid'}: ${inr(party.totalOut)}\n` +
-      `${isOwner ? 'Taken from Business' : 'Total Received / Got'}: ${inr(party.totalIn)}\n` +
-      `Net Status: ${statusText}\n` +
-      `Total Entries: ${party.items.length}`;
-
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error('Failed to share party PDF:', err);
+    } finally {
+      setSharingPdf(false);
     }
   }
 
   return (
-    <div
-      style={{
-        padding: '10px 12px 12px',
-        borderTop: '1px solid var(--line)',
-        background: 'rgba(30, 58, 138, 0.02)',
-      }}
-    >
-      {/* Share + Quick Action Row */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: 8,
-        }}
-      >
-        <span style={{ fontSize: '.72rem', fontWeight: 700, color: 'var(--mute)', textTransform: 'uppercase' }}>
-          {party.category} → {party.name}
+    <div className="p-3.5 border-t border-[var(--border)] bg-[var(--background)]/45 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
+          Category: <strong className="text-[var(--foreground)]">{party.category}</strong>
         </span>
         <button
           type="button"
-          onClick={copyPartySummary}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            fontSize: '.72rem',
-            padding: '2px 7px',
-            borderRadius: 7,
-            background: 'var(--bg)',
-            border: '1px solid var(--line)',
-            color: copied ? 'var(--green)' : 'var(--mute)',
-            cursor: 'pointer',
-          }}
+          onClick={handleSharePdf}
+          disabled={sharingPdf}
+          title="Share statement as PDF in WhatsApp"
+          className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] hover:opacity-90 disabled:opacity-60 transition-opacity"
         >
-          {copied ? <CheckCheck size={11} /> : <Copy size={11} />}
-          <span>{copied ? 'Copied' : 'Share'}</span>
+          {shareNote ? (
+            <>
+              <CheckCheck size={12} />
+              <span>{shareNote}</span>
+            </>
+          ) : (
+            <>
+              <Share2 size={12} />
+              <span>{sharingPdf ? 'Creating PDF...' : 'Share'}</span>
+            </>
+          )}
         </button>
       </div>
 
-      {/* Dual action buttons for this Party */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+      {/* Action Buttons */}
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           onClick={() => openAdd('out', party.category, party.name)}
-          style={{
-            flex: 1,
-            padding: '8px 6px',
-            borderRadius: 10,
-            background: 'rgba(239, 68, 68, 0.08)',
-            border: '1px solid rgba(239, 68, 68, 0.25)',
-            color: 'var(--red)',
-            fontWeight: 700,
-            fontSize: '.8rem',
-            cursor: 'pointer',
-          }}
+          className="py-2 px-2.5 rounded-lg bg-[var(--rose-soft)] border border-[var(--rose-border)] text-[var(--rose)] font-semibold text-xs flex items-center justify-center gap-1.5 hover:opacity-90"
         >
-          {isOwner ? '- Take from Biz' : `Pay · ${party.name}`}
+          <ArrowUpRight size={13} />
+          <span>{isOwner ? 'Take from Biz' : `Pay ${party.name}`}</span>
         </button>
         <button
           type="button"
           onClick={() => openAdd('in', party.category, party.name)}
-          style={{
-            flex: 1,
-            padding: '8px 6px',
-            borderRadius: 10,
-            background: 'rgba(34, 197, 94, 0.08)',
-            border: '1px solid rgba(34, 197, 94, 0.25)',
-            color: 'var(--green)',
-            fontWeight: 700,
-            fontSize: '.8rem',
-            cursor: 'pointer',
-          }}
+          className="py-2 px-2.5 rounded-lg bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] font-semibold text-xs flex items-center justify-center gap-1.5 hover:opacity-90"
         >
-          {isOwner ? '+ Put into Biz' : `Receive · ${party.name}`}
+          <ArrowDownLeft size={13} />
+          <span>{isOwner ? 'Put into Biz' : `Receive from ${party.name}`}</span>
         </button>
       </div>
 
       {/* Transactions */}
       {party.items.length === 0 ? (
-        <div style={{ fontSize: '.78rem', color: 'var(--mute)', padding: '6px 0' }}>
+        <div className="text-xs text-[var(--muted-foreground)] py-2 text-center">
           No entries recorded for {party.name} yet.
         </div>
       ) : (
-        [...party.items].reverse().map(e => {
-          const isIn = e.type === 'in';
-          return (
-            <div
-              key={e.id}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 8,
-                padding: '7px 0',
-                fontSize: '.84rem',
-                borderTop: '1px solid var(--line)',
-              }}
-            >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span
-                    style={{
-                      fontWeight: 600,
-                      color: isIn ? 'var(--green)' : 'var(--red)',
-                      fontSize: '.8rem',
-                    }}
-                  >
-                    {isIn ? 'Cash IN' : 'Cash OUT'}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '.66rem',
-                      padding: '1px 6px',
-                      borderRadius: 8,
-                      background: 'var(--bg)',
-                      color: 'var(--mute)',
-                      border: '1px solid var(--line)',
-                    }}
-                  >
-                    {e.account}
-                  </span>
+        <div className="divide-y divide-[var(--border)]">
+          {[...party.items].reverse().map(e => {
+            const isIn = e.type === 'in';
+            return (
+              <div
+                key={e.id}
+                className="flex items-center justify-between gap-2 py-2 text-xs"
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className="font-semibold"
+                      style={{ color: isIn ? 'var(--emerald)' : 'var(--rose)' }}
+                    >
+                      {isIn ? 'Cash IN' : 'Cash OUT'}
+                    </span>
+                    <Badge variant="outline">{e.account}</Badge>
+                  </div>
+                  <div className="text-[var(--muted-foreground)] text-[11px] mt-0.5 truncate">
+                    {formatDDMMYYYY(e.date)}
+                    {e.note ? ` · ${e.note}` : ''}
+                  </div>
                 </div>
-                <div style={{ color: 'var(--mute)', fontSize: '.74rem', marginTop: 2 }}>
-                  {formatDDMMYYYY(e.date)}
-                  {e.note ? ` · ${e.note}` : ''}
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className="num font-bold text-sm mr-1"
+                    style={{ color: isIn ? 'var(--emerald)' : 'var(--rose)' }}
+                  >
+                    {isIn ? '+' : '-'}
+                    {inr(e.amount)}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => openEdit(e)}
+                    title="Edit entry"
+                    className="p-1.5 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)]"
+                  >
+                    <Pencil size={13} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onDelEntry(e.id)}
+                    title="Delete entry"
+                    className={`p-1.5 rounded-md font-semibold text-[11px] ${
+                      armEntryId === e.id
+                        ? 'bg-[var(--rose-soft)] text-[var(--rose)]'
+                        : 'text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:bg-[var(--muted)]'
+                    }`}
+                  >
+                    {armEntryId === e.id ? <span>Confirm?</span> : <Trash2 size={13} />}
+                  </button>
                 </div>
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div
-                  className="num"
-                  style={{
-                    fontWeight: 700,
-                    color: isIn ? 'var(--green)' : 'var(--red)',
-                    fontSize: '.9rem',
-                  }}
-                >
-                  {isIn ? '+' : '-'}{inr(e.amount)}
-                </div>
-
-                <button
-                  onClick={() => openEdit(e)}
-                  style={{
-                    color: 'var(--accent)',
-                    padding: '4px',
-                    background: 'none',
-                    border: 0,
-                    cursor: 'pointer',
-                  }}
-                  title="Edit entry"
-                >
-                  <Pencil size={13} />
-                </button>
-
-                <button
-                  onClick={() => onDelEntry(e.id)}
-                  style={{
-                    color: armEntryId === e.id ? 'var(--red)' : 'var(--mute)',
-                    padding: '4px 6px',
-                    fontSize: '.76rem',
-                    fontWeight: 600,
-                    background: 'none',
-                    border: 0,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {armEntryId === e.id ? <span>Sure?</span> : <Trash2 size={13} />}
-                </button>
-              </div>
-            </div>
-          );
-        })
+            );
+          })}
+        </div>
       )}
     </div>
   );

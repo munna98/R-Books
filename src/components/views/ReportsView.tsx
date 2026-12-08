@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { BarChart3 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { DEFAULT_CATEGORY, inr, isoDate, r2 } from '@/lib/store';
-import { Card, MonthNav, Seg } from '@/components/ui';
+import { Badge, Card, EmptyState, MonthNav, Seg } from '@/components/ui';
 
 type Period = 'm' | '3m' | 'y' | 'all';
 type StatTab = 'in' | 'out';
@@ -60,10 +61,8 @@ export default function ReportsView() {
   const tabRows = rows.filter(e => e.type === k);
   const tot = r2(tabRows.reduce((s, e) => s + e.amount, 0));
 
-  // Category -> Parties aggregation
   const byCategory: Record<string, number> = {};
   const byCatParties: Record<string, Record<string, number>> = {};
-  // Party aggregation (keyed by category + party)
   const byParty: Record<string, { category: string; party: string; total: number; count: number }> = {};
 
   tabRows.forEach(e => {
@@ -87,7 +86,6 @@ export default function ReportsView() {
   const catEntries = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
   const partyEntries = Object.values(byParty).sort((a, b) => b.total - a.total);
 
-  // Build trend months
   const now = new Date();
   let ms: string[] = [];
   if (period === 'm') {
@@ -121,10 +119,15 @@ export default function ReportsView() {
   const mx = Math.max(1, ...mt.map(x => Math.max(x.i, x.o)));
 
   return (
-    <div style={{ padding: '16px 16px 20px' }}>
-      <h2 style={{ margin: '8px 0 14px', fontWeight: 800, fontSize: '1.4rem' }}>
-        Business Reports
-      </h2>
+    <div className="p-4 space-y-4">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)] m-0">
+          Reports &amp; Insights
+        </h1>
+        <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
+          See where your money comes from and where it goes
+        </p>
+      </div>
 
       <Seg
         value={period}
@@ -133,7 +136,7 @@ export default function ReportsView() {
           { v: 'm', label: 'Month' },
           { v: '3m', label: '3 Months' },
           { v: 'y', label: 'Year' },
-          { v: 'all', label: 'All' },
+          { v: 'all', label: 'All Time' },
         ]}
       />
 
@@ -141,15 +144,7 @@ export default function ReportsView() {
 
       {/* Optional Category Filter Pills */}
       {categoryOptions.length > 1 && (
-        <div
-          style={{
-            display: 'flex',
-            gap: 6,
-            overflowX: 'auto',
-            padding: '10px 0 2px',
-            scrollbarWidth: 'none',
-          }}
-        >
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
           {['all', ...categoryOptions].map(cat => {
             const active = effectiveCategory === cat;
             return (
@@ -157,17 +152,11 @@ export default function ReportsView() {
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                style={{
-                  flexShrink: 0,
-                  padding: '5px 11px',
-                  borderRadius: 16,
-                  fontSize: '.76rem',
-                  fontWeight: 600,
-                  background: active ? 'var(--accent)' : 'var(--card)',
-                  color: active ? '#ffffff' : 'var(--ink)',
-                  border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
-                  cursor: 'pointer',
-                }}
+                className={`shrink-0 px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                  active
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
               >
                 {cat === 'all' ? 'All Categories' : cat}
               </button>
@@ -176,262 +165,209 @@ export default function ReportsView() {
         </div>
       )}
 
-      {/* Summary card */}
-      <Card
-        style={{
-          marginTop: 12,
-          padding: '16px 20px',
-          display: 'flex',
-          justifyContent: 'space-around',
-          textAlign: 'center',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>Cash IN</div>
-          <div className="num" style={{ fontWeight: 700, fontSize: '1.1rem', color: 'var(--green)' }}>
-            {inr(inc)}
-          </div>
-        </div>
-        <div style={{ width: 1, background: 'var(--line)' }} />
-        <div>
-          <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>Cash OUT</div>
-          <div className="num" style={{ fontWeight: 700, fontSize: '1.1rem', color: 'var(--red)' }}>
-            {inr(out)}
-          </div>
-        </div>
-        <div style={{ width: 1, background: 'var(--line)' }} />
-        <div>
-          <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 2 }}>Net Flow</div>
-          <div
-            className="num"
-            style={{
-              fontWeight: 700,
-              fontSize: '1.1rem',
-              color: netSavings >= 0 ? 'var(--green)' : 'var(--red)',
-            }}
-          >
-            {netSavings < 0 ? '-' : '+'}{inr(netSavings)}
-          </div>
-        </div>
-      </Card>
-
-      {/* Bar chart */}
-      <Card style={{ marginTop: 10, padding: '14px 16px' }}>
-        <div style={{ fontSize: '.78rem', color: 'var(--mute)', marginBottom: 10 }}>
-          Monthly Cash In vs Cash Out
-          {effectiveCategory !== 'all' ? ` · ${effectiveCategory}` : ''}
-        </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', height: 120 }}>
-          {mt.map(x => (
-            <div
-              key={x.mo}
-              style={{
-                flex: 1,
-                textAlign: 'center',
-                display: 'flex',
-                flexDirection: 'column',
-                height: '100%',
-              }}
-            >
-              <div
-                style={{
-                  flex: 1,
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  justifyContent: 'center',
-                  gap: 2,
-                }}
-              >
-                <i
-                  style={{
-                    display: 'block',
-                    width: '40%',
-                    maxWidth: 14,
-                    minHeight: 2,
-                    height: `${(x.i / mx) * 100}%`,
-                    background: 'var(--green)',
-                    borderRadius: '3px 3px 0 0',
-                  }}
-                />
-                <i
-                  style={{
-                    display: 'block',
-                    width: '40%',
-                    maxWidth: 14,
-                    minHeight: 2,
-                    height: `${(x.o / mx) * 100}%`,
-                    background: 'var(--red)',
-                    borderRadius: '3px 3px 0 0',
-                  }}
-                />
-              </div>
-              <div style={{ fontSize: '.6rem', color: 'var(--mute)', marginTop: 3 }}>
-                {new Date(x.mo + '-15').toLocaleString('en-IN', { month: 'short' })}
-              </div>
+      {/* 3-Metric Summary Card */}
+      <Card className="p-4">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div>
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+              Cash IN
             </div>
-          ))}
-        </div>
-        <div style={{ display: 'flex', gap: 12, marginTop: 8, fontSize: '.75rem', color: 'var(--mute)' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span
-              style={{
-                display: 'inline-block',
-                width: 10,
-                height: 10,
-                background: 'var(--green)',
-                borderRadius: 2,
-              }}
-            />{' '}
-            Cash IN
-          </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span
-              style={{
-                display: 'inline-block',
-                width: 10,
-                height: 10,
-                background: 'var(--red)',
-                borderRadius: 2,
-              }}
-            />{' '}
-            Cash OUT
-          </span>
+            <div className="num font-bold text-base mt-0.5" style={{ color: 'var(--emerald)' }}>
+              {inr(inc)}
+            </div>
+          </div>
+          <div className="border-x border-[var(--border)]">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+              Cash OUT
+            </div>
+            <div className="num font-bold text-base mt-0.5" style={{ color: 'var(--rose)' }}>
+              {inr(out)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+              Net Flow
+            </div>
+            <div
+              className="num font-bold text-base mt-0.5"
+              style={{ color: netSavings >= 0 ? 'var(--emerald)' : 'var(--rose)' }}
+            >
+              {netSavings < 0 ? '-' : '+'}
+              {inr(netSavings)}
+            </div>
+          </div>
         </div>
       </Card>
 
-      {/* Breakdown controls: Cash IN/OUT and By Category / By Party */}
-      <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {/* Monthly Cashflow Bar Chart */}
+      <Card className="p-4">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="text-xs font-semibold text-[var(--foreground)]">
+            Cash IN vs Cash OUT
+            {effectiveCategory !== 'all' ? ` · ${effectiveCategory}` : ''}
+          </div>
+          <div className="flex items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-sm bg-[var(--emerald)]" />
+              IN
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-sm bg-[var(--rose)]" />
+              OUT
+            </span>
+          </div>
+        </div>
+
+        {mt.length === 0 ? (
+          <div className="h-28 grid place-items-center text-xs text-[var(--muted-foreground)]">
+            No monthly activity yet
+          </div>
+        ) : (
+          <div className="relative flex gap-1.5 items-end h-32 pt-2 border-b border-[var(--border)] pb-1">
+            {mt.map(x => (
+              <div
+                key={x.mo}
+                title={`${x.mo}: IN ${inr(x.i)} · OUT ${inr(x.o)}`}
+                className="flex-1 flex flex-col items-center h-full"
+              >
+                <div className="flex-1 w-full flex items-end justify-center gap-1">
+                  <div
+                    className="w-[42%] max-w-[14px] min-h-[3px] rounded-t-sm transition-all duration-300"
+                    style={{
+                      height: `${(x.i / mx) * 100}%`,
+                      background: 'var(--emerald)',
+                    }}
+                  />
+                  <div
+                    className="w-[42%] max-w-[14px] min-h-[3px] rounded-t-sm transition-all duration-300"
+                    style={{
+                      height: `${(x.o / mx) * 100}%`,
+                      background: 'var(--rose)',
+                    }}
+                  />
+                </div>
+                <div className="text-[10px] font-medium text-[var(--muted-foreground)] mt-1.5">
+                  {new Date(x.mo + '-15').toLocaleString('en-IN', { month: 'short' })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* Breakdown Controls */}
+      <div className="space-y-2">
         <Seg
           value={statTab}
           onChange={setStatTab}
           options={[
-            { v: 'in', label: 'Cash IN', color: 'var(--green)' },
-            { v: 'out', label: 'Cash OUT', color: 'var(--red)' },
+            { v: 'in', label: 'Cash IN Breakdown', color: 'var(--emerald)' },
+            { v: 'out', label: 'Cash OUT Breakdown', color: 'var(--rose)' },
           ]}
         />
         <Seg
           value={groupBy}
           onChange={setGroupBy}
           options={[
-            { v: 'category', label: 'By Category', color: 'var(--accent)' },
-            { v: 'party', label: 'By Party', color: 'var(--accent)' },
+            { v: 'category', label: 'Group by Category' },
+            { v: 'party', label: 'Group by Account' },
           ]}
         />
       </div>
 
+      {/* Breakdown List */}
       {tabRows.length === 0 ? (
-        <div style={{ textAlign: 'center', color: 'var(--mute)', padding: '32px 0' }}>
-          No {k === 'in' ? 'cash in' : 'cash out'} in this period.
-        </div>
+        <EmptyState
+          icon={<BarChart3 size={20} />}
+          title={`No ${k === 'in' ? 'Cash IN' : 'Cash OUT'} in this period`}
+          description="Try switching to another month or time range above."
+        />
       ) : groupBy === 'category' ? (
-        catEntries.map(([catName, val]) => {
-          const catParties = byCatParties[catName]
-            ? Object.entries(byCatParties[catName]).sort((a, b) => b[1] - a[1])
-            : [];
-          const pct = tot > 0 ? Math.round((val / tot) * 100) : 0;
+        <div className="space-y-2">
+          {catEntries.map(([catName, val]) => {
+            const catParties = byCatParties[catName]
+              ? Object.entries(byCatParties[catName]).sort((a, b) => b[1] - a[1])
+              : [];
+            const pct = tot > 0 ? Math.round((val / tot) * 100) : 0;
 
-          return (
-            <Card key={catName} style={{ marginTop: 8, padding: '12px 14px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: 6,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontWeight: 700, fontSize: '.92rem' }}>{catName}</span>
-                  <span style={{ fontSize: '.72rem', color: 'var(--mute)', fontWeight: 600 }}>
-                    {pct}%
-                  </span>
-                </div>
-                <b className="num" style={{ color: k === 'in' ? 'var(--green)' : 'var(--red)' }}>
-                  {inr(val)}
-                </b>
-              </div>
-              <div style={{ height: 6, borderRadius: 4, background: 'var(--line)', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    height: '100%',
-                    width: `${tot > 0 ? (val / tot) * 100 : 0}%`,
-                    background: k === 'in' ? 'var(--green)' : 'var(--red)',
-                    borderRadius: 4,
-                    transition: 'width .4s ease',
-                  }}
-                />
-              </div>
-              {catParties.length > 0 && (
-                <div
-                  style={{
-                    marginTop: 8,
-                    fontSize: '.74rem',
-                    color: 'var(--mute)',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '4px 10px',
-                  }}
-                >
-                  {catParties.map(([partyName, partyVal]) => (
-                    <span key={partyName}>
-                      {partyName}: <b style={{ color: 'var(--ink)' }}>{inr(partyVal)}</b>
+            return (
+              <Card key={catName} className="p-3.5">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                      {catName}
                     </span>
-                  ))}
-                </div>
-              )}
-            </Card>
-          );
-        })
-      ) : (
-        partyEntries.map(item => {
-          const pct = tot > 0 ? Math.round((item.total / tot) * 100) : 0;
-          return (
-            <Card key={`${item.category}::${item.party}`} style={{ marginTop: 8, padding: '12px 14px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: 6,
-                  gap: 8,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 700, fontSize: '.9rem' }}>{item.party}</span>
+                    <Badge variant="secondary">{pct}%</Badge>
+                  </div>
                   <span
-                    style={{
-                      fontSize: '.66rem',
-                      fontWeight: 600,
-                      padding: '1px 6px',
-                      borderRadius: 6,
-                      background: 'rgba(30, 58, 138, 0.08)',
-                      color: 'var(--accent)',
-                    }}
+                    className="num font-bold text-sm shrink-0"
+                    style={{ color: k === 'in' ? 'var(--emerald)' : 'var(--rose)' }}
                   >
-                    {item.category}
-                  </span>
-                  <span style={{ fontSize: '.72rem', color: 'var(--mute)' }}>
-                    {pct}% · {item.count} {item.count === 1 ? 'entry' : 'entries'}
+                    {inr(val)}
                   </span>
                 </div>
-                <b className="num" style={{ color: k === 'in' ? 'var(--green)' : 'var(--red)', flexShrink: 0 }}>
-                  {inr(item.total)}
-                </b>
-              </div>
-              <div style={{ height: 6, borderRadius: 4, background: 'var(--line)', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    height: '100%',
-                    width: `${tot > 0 ? (item.total / tot) * 100 : 0}%`,
-                    background: k === 'in' ? 'var(--green)' : 'var(--red)',
-                    borderRadius: 4,
-                    transition: 'width .4s ease',
-                  }}
-                />
-              </div>
-            </Card>
-          );
-        })
+
+                <div className="h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${tot > 0 ? (val / tot) * 100 : 0}%`,
+                      background: k === 'in' ? 'var(--emerald)' : 'var(--rose)',
+                    }}
+                  />
+                </div>
+
+                {catParties.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
+                    {catParties.map(([partyName, partyVal]) => (
+                      <span key={partyName}>
+                        {partyName}:{' '}
+                        <strong className="num text-[var(--foreground)]">{inr(partyVal)}</strong>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {partyEntries.map(item => {
+            const pct = tot > 0 ? Math.round((item.total / tot) * 100) : 0;
+            return (
+              <Card key={`${item.category}::${item.party}`} className="p-3.5">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                      {item.party}
+                    </span>
+                    <Badge variant="accent">{item.category}</Badge>
+                    <span className="text-[11px] text-[var(--muted-foreground)]">
+                      {pct}% · {item.count} {item.count === 1 ? 'entry' : 'entries'}
+                    </span>
+                  </div>
+                  <span
+                    className="num font-bold text-sm shrink-0"
+                    style={{ color: k === 'in' ? 'var(--emerald)' : 'var(--rose)' }}
+                  >
+                    {inr(item.total)}
+                  </span>
+                </div>
+
+                <div className="h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${tot > 0 ? (item.total / tot) * 100 : 0}%`,
+                      background: k === 'in' ? 'var(--emerald)' : 'var(--rose)',
+                    }}
+                  />
+                </div>
+              </Card>
+            );
+          })}
+        </div>
       )}
     </div>
   );

@@ -20,7 +20,7 @@ export default function PartyCombobox({
   selectedCategory = '',
   onChange,
   parties = [],
-  placeholder = 'Select or search Party...',
+  placeholder = 'Select or search Account...',
   autoFocus = false,
   allowCreate = true,
 }: PartyComboboxProps) {
@@ -33,13 +33,11 @@ export default function PartyCombobox({
   const query = draft !== null ? draft : value;
   const cleanCat = selectedCategory.trim().toLowerCase();
 
-  // Parties scoped to selectedCategory if provided, otherwise all parties
   const scopedParties = useMemo(() => {
     if (!cleanCat) return parties;
     return parties.filter(p => p.categoryKey === cleanCat);
   }, [parties, cleanCat]);
 
-  // Filtered list based on search query
   const filteredParties = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return scopedParties;
@@ -74,8 +72,6 @@ export default function PartyCombobox({
               const match = scopedParties.find(p => p.key === trimmed.toLowerCase());
               if (match) {
                 onChange(match.name, match.category);
-              } else if (allowCreate) {
-                onChange(trimmed, selectedCategory || undefined);
               } else {
                 onChange(trimmed, selectedCategory || undefined);
               }
@@ -145,35 +141,24 @@ export default function PartyCombobox({
   }
 
   return (
-    <div
-      ref={containerRef}
-      style={{
-        position: 'relative',
-        width: '100%',
-      }}
-    >
-      {/* Combobox Input Container */}
+    <div ref={containerRef} className="relative w-full">
+      {/* Combobox Input */}
       <div
         onClick={() => {
           setIsOpen(true);
           inputRef.current?.focus();
         }}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          background: 'var(--bg)',
-          border: `1.5px solid ${isOpen ? 'var(--accent)' : 'var(--line)'}`,
-          borderRadius: 'var(--radius-sm)',
-          padding: '0 12px',
-          transition: 'border-color .15s, box-shadow .15s',
-          boxShadow: isOpen ? '0 0 0 3px rgba(30, 58, 138, 0.12)' : 'none',
-          cursor: 'text',
-        }}
+        className={`flex items-center bg-[var(--background)] rounded-xl px-3 border transition-all cursor-text ${
+          isOpen
+            ? 'border-[var(--ring)] ring-2 ring-[var(--ring)]/15'
+            : 'border-[var(--input)] hover:border-[var(--muted-foreground)]/50'
+        }`}
       >
         <User
-          size={18}
-          color={isOpen ? 'var(--accent)' : 'var(--mute)'}
-          style={{ marginRight: 8, flexShrink: 0 }}
+          size={16}
+          className={`mr-2 shrink-0 ${
+            isOpen ? 'text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'
+          }`}
         />
 
         <input
@@ -189,36 +174,17 @@ export default function PartyCombobox({
             setHighlightIndex(-1);
           }}
           onKeyDown={handleKeyDown}
-          style={{
-            flex: 1,
-            padding: '12px 0',
-            border: 0,
-            background: 'none',
-            outline: 0,
-            fontSize: '.95rem',
-            color: 'var(--ink)',
-            width: '100%',
-          }}
+          className="flex-1 py-2.5 border-0 bg-transparent outline-none text-sm text-[var(--foreground)] w-full placeholder:text-[var(--muted-foreground)]"
         />
 
         {query && (
           <button
             type="button"
             onClick={handleClear}
-            aria-label="Clear party"
-            style={{
-              background: 'none',
-              border: 0,
-              padding: 4,
-              cursor: 'pointer',
-              color: 'var(--mute)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginRight: 4,
-            }}
+            aria-label="Clear account"
+            className="p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] flex items-center justify-center mr-1 rounded-md"
           >
-            <X size={15} />
+            <X size={14} />
           </button>
         )}
 
@@ -230,83 +196,40 @@ export default function PartyCombobox({
             inputRef.current?.focus();
           }}
           aria-label="Toggle options"
-          style={{
-            background: 'none',
-            border: 0,
-            padding: 4,
-            cursor: 'pointer',
-            color: 'var(--mute)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transform: isOpen ? 'rotate(180deg)' : 'none',
-            transition: 'transform .15s',
-          }}
+          className={`p-1 text-[var(--muted-foreground)] flex items-center justify-center transition-transform duration-150 ${
+            isOpen ? 'rotate-180' : ''
+          }`}
         >
-          <ChevronDown size={18} />
+          <ChevronDown size={16} />
         </button>
       </div>
 
-      {/* Dropdown Menu */}
+      {/* Popover Menu */}
       {isOpen && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
-            left: 0,
-            right: 0,
-            background: 'var(--card)',
-            border: '1px solid var(--line)',
-            borderRadius: 12,
-            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-            zIndex: 100,
-            maxHeight: 240,
-            overflowY: 'auto',
-            padding: '4px',
-          }}
-        >
-          {/* Option to add custom typed party if not exact match */}
+        <div className="absolute top-[calc(100%+6px)] left-0 right-0 bg-[var(--popover)] text-[var(--popover-foreground)] border border-[var(--border)] rounded-xl shadow-[var(--shadow-lg)] z-[100] max-h-60 overflow-y-auto p-1.5">
           {allowCreate && !exactMatchExists && query.trim().length > 0 && (
-            <div
+            <button
+              type="button"
               onClick={() => handleSelect(query.trim(), selectedCategory || undefined)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '10px 12px',
-                borderRadius: 8,
-                background:
-                  highlightIndex === filteredParties.length
-                    ? 'rgba(30, 58, 138, 0.08)'
-                    : 'var(--bg)',
-                color: 'var(--accent)',
-                fontWeight: 600,
-                fontSize: '.88rem',
-                cursor: 'pointer',
-                marginBottom: 4,
-              }}
+              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left text-xs font-semibold transition-colors mb-1 ${
+                highlightIndex === filteredParties.length
+                  ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)]'
+                  : 'bg-[var(--muted)] text-[var(--foreground)] hover:bg-[var(--accent-surface)] hover:text-[var(--accent-foreground)]'
+              }`}
             >
-              <Plus size={16} />
+              <Plus size={14} className="shrink-0" />
               <span>
                 Create &quot;{query.trim()}&quot;
-                {selectedCategory.trim() ? ` under ${selectedCategory.trim()}` : ' (New Party)'}
+                {selectedCategory.trim() ? ` in ${selectedCategory.trim()}` : ' (New Account)'}
               </span>
-            </div>
+            </button>
           )}
 
-          {/* List of existing Parties */}
           {filteredParties.length === 0 ? (
-            <div
-              style={{
-                padding: '14px 12px',
-                textAlign: 'center',
-                fontSize: '.85rem',
-                color: 'var(--mute)',
-              }}
-            >
+            <div className="py-4 px-3 text-center text-xs text-[var(--muted-foreground)]">
               {selectedCategory.trim()
-                ? `No parties in "${selectedCategory.trim()}" yet`
-                : 'No parties found'}
+                ? `No accounts in "${selectedCategory.trim()}" yet. Type a name to create one.`
+                : 'No matching accounts found.'}
             </div>
           ) : (
             filteredParties.map((p, idx) => {
@@ -320,82 +243,45 @@ export default function PartyCombobox({
                   key={p.compositeKey}
                   onClick={() => handleSelect(p.name, p.category)}
                   onMouseEnter={() => setHighlightIndex(idx)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '9px 12px',
-                    borderRadius: 8,
-                    cursor: 'pointer',
-                    background: isSelected
-                      ? 'rgba(30, 58, 138, 0.08)'
+                  className={`flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--muted)] text-[var(--foreground)]'
                       : isHighlighted
-                      ? 'var(--bg)'
-                      : 'transparent',
-                    color: isSelected ? 'var(--accent)' : 'var(--ink)',
-                    transition: 'background .1s',
-                  }}
+                      ? 'bg-[var(--muted)]/70'
+                      : 'hover:bg-[var(--muted)]/50'
+                  }`}
                 >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span
-                        style={{
-                          fontWeight: isSelected ? 700 : 500,
-                          fontSize: '.9rem',
-                        }}
-                      >
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`text-sm truncate ${isSelected ? 'font-semibold' : 'font-medium'}`}>
                         {p.name}
                       </span>
                       {p.key.includes('owner') && (
-                        <span
-                          style={{
-                            fontSize: '.68rem',
-                            fontWeight: 600,
-                            padding: '1px 6px',
-                            borderRadius: 6,
-                            background: 'rgba(30, 58, 138, 0.1)',
-                            color: 'var(--accent)',
-                          }}
-                        >
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--accent-surface)] text-[var(--accent-foreground)]">
                           Owner
                         </span>
                       )}
                       {!cleanCat && (
-                        <span
-                          style={{
-                            fontSize: '.65rem',
-                            fontWeight: 600,
-                            padding: '1px 6px',
-                            borderRadius: 6,
-                            background: 'var(--bg)',
-                            color: 'var(--mute)',
-                            border: '1px solid var(--line)',
-                          }}
-                        >
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-[var(--muted)] text-[var(--muted-foreground)] border border-[var(--border)]">
                           {p.category}
                         </span>
                       )}
                     </div>
                     {p.phone && (
-                      <span style={{ fontSize: '.75rem', color: 'var(--mute)' }}>
-                        {p.phone}
-                      </span>
+                      <span className="text-[11px] text-[var(--muted-foreground)]">{p.phone}</span>
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div className="flex items-center gap-2 shrink-0 ml-2">
                     {Math.abs(p.net) > 0.005 && (
                       <span
-                        style={{
-                          fontSize: '.75rem',
-                          fontWeight: 600,
-                          color: p.net > 0 ? 'var(--green)' : 'var(--red)',
-                        }}
+                        className="num text-xs font-semibold"
+                        style={{ color: p.net > 0 ? 'var(--emerald)' : 'var(--rose)' }}
                       >
-                        {p.net > 0 ? `+${inr(p.net)}` : inr(p.net)}
+                        {p.net > 0 ? `+${inr(p.net)}` : `-${inr(Math.abs(p.net))}`}
                       </span>
                     )}
-                    {isSelected && <Check size={16} color="var(--accent)" strokeWidth={2.5} />}
+                    {isSelected && <Check size={14} className="text-[var(--foreground)]" strokeWidth={2.5} />}
                   </div>
                 </div>
               );

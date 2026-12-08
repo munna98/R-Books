@@ -1,23 +1,16 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import {
-  Check,
-  ChevronDown,
-  FolderKanban,
-  Phone,
-  Search,
-  User,
-} from 'lucide-react';
+import { useState } from 'react';
+import { FolderKanban, Phone, Plus, User } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { GrabHandle, PrimaryBtn, Seg, Sheet } from '@/components/ui';
-import { isoDate } from '@/lib/store';
+import { GrabHandle, PrimaryBtn, Sheet } from '@/components/ui';
+import { DEFAULT_CATEGORY, isoDate } from '@/lib/store';
 
 export type LedgerCreateMode = 'category' | 'party';
 
 export default function AddPartySheet({
   open,
-  initialMode = 'category',
+  initialMode = 'party',
   initialCategory = '',
   onClose,
 }: {
@@ -26,16 +19,24 @@ export default function AddPartySheet({
   initialCategory?: string;
   onClose: () => void;
 }) {
-  const formKey = open
-    ? `open-${initialMode}-${initialCategory}`
-    : 'closed';
+  const effectiveMode: LedgerCreateMode = initialCategory.trim() ? 'party' : initialMode;
+  const formKey = open ? `open-${effectiveMode}-${initialCategory}` : 'closed';
 
   return (
-    <Sheet open={open} onClose={onClose}>
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={effectiveMode === 'party' ? 'New Account' : 'New Category'}
+      description={
+        effectiveMode === 'party'
+          ? 'Add a person, customer, supplier, or ledger account to track'
+          : 'Categories classify how you group and treat different accounts'
+      }
+    >
       <GrabHandle />
       <AddPartySheetForm
         key={formKey}
-        initialMode={initialMode}
+        mode={effectiveMode}
         initialCategory={initialCategory}
         onClose={onClose}
       />
@@ -44,26 +45,22 @@ export default function AddPartySheet({
 }
 
 function AddPartySheetForm({
-  initialMode,
+  mode,
   initialCategory,
   onClose,
 }: {
-  initialMode: LedgerCreateMode;
+  mode: LedgerCreateMode;
   initialCategory: string;
   onClose: () => void;
 }) {
   const { addCategory, addParty, addEntry, categories } = useKhata();
 
-  const resolvedInitMode: LedgerCreateMode = initialCategory.trim()
-    ? 'party'
-    : initialMode;
+  const defaultCat =
+    initialCategory.trim() || categories[0]?.name || DEFAULT_CATEGORY;
 
-  const [mode, setMode] = useState<LedgerCreateMode>(resolvedInitMode);
-  const [selectedCategory, setSelectedCategory] = useState(
-    initialCategory.trim() || (categories.length === 1 ? categories[0].name : '')
-  );
-  const [catPickerOpen, setCatPickerOpen] = useState(false);
-  const [catSearch, setCatSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState(defaultCat);
+  const [creatingInlineCat, setCreatingInlineCat] = useState(false);
+  const [inlineCatName, setInlineCatName] = useState('');
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -72,46 +69,31 @@ function AddPartySheetForm({
   const [errorMsg, setErrorMsg] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const cleanCategory = selectedCategory.trim();
   const isPartyMode = mode === 'party';
-
-  const selectedCategoryObj = useMemo(
-    () => categories.find(c => c.key === cleanCategory.toLowerCase()),
-    [categories, cleanCategory]
-  );
-
-  const filteredCategories = useMemo(() => {
-    const q = catSearch.trim().toLowerCase();
-    if (!q) return categories;
-    return categories.filter(c => c.name.toLowerCase().includes(q));
-  }, [categories, catSearch]);
-
-  function handleModeChange(nextMode: LedgerCreateMode) {
-    setMode(nextMode);
-    setErrorMsg('');
-    setCatPickerOpen(false);
-  }
+  const resolvedCategoryName = creatingInlineCat
+    ? inlineCatName.trim()
+    : selectedCategory.trim();
 
   async function handleSave() {
     if (saving) return;
     const trimmed = name.trim();
 
     if (isPartyMode) {
-      if (!cleanCategory || !selectedCategoryObj) {
-        setErrorMsg('Please select an existing Category first.');
-        setCatPickerOpen(true);
-        return;
-      }
       if (!trimmed) {
-        setErrorMsg('Party name is required.');
+        setErrorMsg('Account name is required.');
         return;
       }
-      const duplicateParty = selectedCategoryObj.parties.some(
-        p => p.key === trimmed.toLowerCase()
+      if (!resolvedCategoryName) {
+        setErrorMsg('Please select or enter a Category.');
+        return;
+      }
+
+      const existingCat = categories.find(
+        c => c.key === resolvedCategoryName.toLowerCase()
       );
-      if (duplicateParty) {
+      if (existingCat?.parties.some(p => p.key === trimmed.toLowerCase())) {
         setErrorMsg(
-          `Party "${trimmed}" already exists under ${selectedCategoryObj.name}.`
+          `Account "${trimmed}" already exists under ${existingCat.name}.`
         );
         return;
       }
@@ -129,15 +111,16 @@ function AddPartySheetForm({
 
     setSaving(true);
     try {
-      if (isPartyMode && selectedCategoryObj) {
-        await addParty(selectedCategoryObj.name, trimmed, phone.trim());
+      if (isPartyMode) {
+        const finalCat = resolvedCategoryName || DEFAULT_CATEGORY;
+        await addParty(finalCat, trimmed, phone.trim());
 
         const openAmt = parseFloat(openingBalance);
         if (openAmt > 0) {
           await addEntry({
             type: balanceType === 'owe_you' ? 'out' : 'in',
             amount: openAmt,
-            category: selectedCategoryObj.name,
+            category: finalCat,
             party: trimmed,
             account: 'Cash',
             date: isoDate(),
@@ -157,380 +140,180 @@ function AddPartySheetForm({
   const canSubmit =
     !saving &&
     name.trim().length > 0 &&
-    (!isPartyMode || Boolean(selectedCategoryObj));
+    (!isPartyMode || resolvedCategoryName.length > 0);
 
   return (
-    <>
-      <h3 style={{ margin: '0 0 12px', fontWeight: 800, fontSize: '1.2rem' }}>
-        {isPartyMode ? 'Create Party' : 'Create Category'}
-      </h3>
-
-      {/* Mode Switcher: Category vs Party */}
-      <div style={{ marginBottom: 14 }}>
-        <Seg<LedgerCreateMode>
-          value={mode}
-          onChange={handleModeChange}
-          options={[
-            {
-              v: 'category',
-              label: 'Category',
-              color: 'var(--accent)',
-              icon: <FolderKanban size={15} />,
-            },
-            {
-              v: 'party',
-              label: 'Party',
-              color: 'var(--accent)',
-              icon: <User size={15} />,
-            },
-          ]}
-        />
-      </div>
-
-      {/* Step 1 (Party mode only): Category Picker */}
-      {isPartyMode && (
-        <div style={{ marginBottom: 12, position: 'relative' }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 6,
-            }}
-          >
-            <span style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)' }}>
-              1. Under Category *
-            </span>
-            <button
-              type="button"
-              onClick={() => handleModeChange('category')}
-              style={{
-                background: 'none',
-                border: 0,
-                padding: 0,
-                fontSize: '.75rem',
-                fontWeight: 700,
-                color: 'var(--accent)',
-                cursor: 'pointer',
-              }}
-            >
-              + New Category
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setCatPickerOpen(prev => !prev)}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              background: 'var(--bg)',
-              border: `1.5px solid ${catPickerOpen ? 'var(--accent)' : 'var(--line)'}`,
-              borderRadius: 'var(--radius-sm)',
-              padding: '12px',
-              cursor: 'pointer',
-              textAlign: 'left',
-              color: selectedCategoryObj ? 'var(--ink)' : 'var(--mute)',
-            }}
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <FolderKanban
-                size={18}
-                color={selectedCategoryObj ? 'var(--accent)' : 'var(--mute)'}
-                style={{ flexShrink: 0 }}
-              />
-              <span
-                style={{
-                  fontWeight: selectedCategoryObj ? 700 : 500,
-                  fontSize: '.94rem',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {selectedCategoryObj
-                  ? selectedCategoryObj.name
-                  : categories.length === 0
-                  ? 'No Categories yet — create one first'
-                  : 'Select Category...'}
-              </span>
-            </span>
-            <ChevronDown
-              size={18}
-              color="var(--mute)"
-              style={{
-                flexShrink: 0,
-                transform: catPickerOpen ? 'rotate(180deg)' : 'none',
-                transition: 'transform .15s',
-              }}
-            />
-          </button>
-
-          {catPickerOpen && (
-            <div
-              style={{
-                marginTop: 6,
-                background: 'var(--card)',
-                border: '1px solid var(--line)',
-                borderRadius: 12,
-                boxShadow: '0 10px 25px -5px rgba(0,0,0,0.15)',
-                maxHeight: 210,
-                overflowY: 'auto',
-                padding: 6,
-              }}
-            >
-              {categories.length > 5 && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 8px',
-                    marginBottom: 4,
-                    background: 'var(--bg)',
-                    borderRadius: 8,
-                    border: '1px solid var(--line)',
-                  }}
-                >
-                  <Search size={14} color="var(--mute)" />
-                  <input
-                    value={catSearch}
-                    onChange={e => setCatSearch(e.target.value)}
-                    placeholder="Filter Categories..."
-                    style={{
-                      flex: 1,
-                      border: 0,
-                      background: 'none',
-                      outline: 0,
-                      fontSize: '.85rem',
-                      color: 'var(--ink)',
-                    }}
-                  />
-                </div>
-              )}
-
-              {filteredCategories.length === 0 ? (
-                <div style={{ padding: '12px', textAlign: 'center', fontSize: '.83rem', color: 'var(--mute)' }}>
-                  No matching Categories.
-                </div>
-              ) : (
-                filteredCategories.map(c => {
-                  const isSelected = selectedCategoryObj?.key === c.key;
-                  return (
-                    <button
-                      key={c.key}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategory(c.name);
-                        setCatPickerOpen(false);
-                        setErrorMsg('');
-                      }}
-                      style={{
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '9px 10px',
-                        borderRadius: 8,
-                        border: 0,
-                        background: isSelected ? 'rgba(30, 58, 138, 0.08)' : 'transparent',
-                        color: isSelected ? 'var(--accent)' : 'var(--ink)',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: isSelected ? 700 : 600, fontSize: '.88rem' }}>
-                          {c.name}
-                        </div>
-                        <div style={{ fontSize: '.72rem', color: 'var(--mute)' }}>
-                          {c.parties.length} {c.parties.length === 1 ? 'party' : 'parties'}
-                        </div>
-                      </div>
-                      {isSelected && <Check size={16} color="var(--accent)" strokeWidth={2.5} />}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Name Input */}
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
-          {isPartyMode ? '2. Party Name *' : 'Category Name *'}
-        </div>
+    <div className="space-y-4">
+      {/* Name Input (Primary) */}
+      <div>
+        <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
+          {isPartyMode ? 'Account Name *' : 'Category Name *'}
+        </label>
         <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            background: 'var(--bg)',
-            border: `1.5px solid ${errorMsg ? 'var(--red)' : 'var(--line)'}`,
-            borderRadius: 'var(--radius-sm)',
-            padding: '0 12px',
-          }}
+          className={`flex items-center bg-[var(--background)] rounded-xl px-3 border transition-colors ${
+            errorMsg
+              ? 'border-[var(--rose)]'
+              : 'border-[var(--input)] focus-within:border-[var(--ring)]'
+          }`}
         >
           {isPartyMode ? (
-            <User size={18} color="var(--mute)" style={{ marginRight: 8 }} />
+            <User size={16} className="text-[var(--muted-foreground)] mr-2 shrink-0" />
           ) : (
-            <FolderKanban size={18} color="var(--mute)" style={{ marginRight: 8 }} />
+            <FolderKanban
+              size={16}
+              className="text-[var(--muted-foreground)] mr-2 shrink-0"
+            />
           )}
           <input
             value={name}
+            autoFocus
             onChange={e => {
               setName(e.target.value);
               setErrorMsg('');
             }}
             placeholder={
               isPartyMode
-                ? 'e.g. Shakeer, ABC Suppliers, Rent'
+                ? 'e.g. Rahul, ABC Suppliers, Office Rent'
                 : 'e.g. Customers, Suppliers, Staff, Expenses'
             }
-            style={{
-              flex: 1,
-              padding: '12px 0',
-              border: 0,
-              background: 'none',
-              outline: 0,
-              fontSize: '.95rem',
-              color: 'var(--ink)',
-            }}
+            className="flex-1 py-2.5 border-0 bg-transparent outline-none text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
           />
         </div>
         {errorMsg && (
-          <div style={{ fontSize: '.76rem', color: 'var(--red)', marginTop: 5, fontWeight: 600 }}>
-            {errorMsg}
-          </div>
+          <div className="text-xs text-[var(--rose)] mt-1 font-semibold">{errorMsg}</div>
         )}
       </div>
 
-      {/* Live Hierarchy Preview for Party */}
-      {isPartyMode && selectedCategoryObj && name.trim() && (
-        <div
-          style={{
-            marginBottom: 12,
-            padding: '8px 12px',
-            borderRadius: 10,
-            background: 'rgba(30, 58, 138, 0.06)',
-            border: '1px solid rgba(30, 58, 138, 0.18)',
-            fontSize: '.78rem',
-            color: 'var(--accent)',
-            fontWeight: 600,
-          }}
-        >
-          Category: <b>{selectedCategoryObj.name}</b> → Party: <b>{name.trim()}</b>
+      {/* Category Classification (Party mode only — secondary attribute of the party) */}
+      {isPartyMode && (
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="text-xs font-semibold text-[var(--foreground)]">
+              Account Category
+            </label>
+            <span className="text-[11px] text-[var(--muted-foreground)]">
+              How you classify this account
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {categories.map(c => {
+              const isSelected =
+                !creatingInlineCat &&
+                selectedCategory.trim().toLowerCase() === c.key;
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => {
+                    setCreatingInlineCat(false);
+                    setSelectedCategory(c.name);
+                    setErrorMsg('');
+                  }}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                  }`}
+                >
+                  {c.name}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => {
+                setCreatingInlineCat(true);
+                setErrorMsg('');
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border border-dashed transition-colors ${
+                creatingInlineCat
+                  ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]'
+                  : 'bg-transparent text-[var(--accent-foreground)] border-[var(--border)] hover:border-[var(--accent)]'
+              }`}
+            >
+              <Plus size={12} />
+              <span>New</span>
+            </button>
+          </div>
+
+          {creatingInlineCat && (
+            <input
+              value={inlineCatName}
+              onChange={e => {
+                setInlineCatName(e.target.value);
+                setErrorMsg('');
+              }}
+              placeholder="New category name (e.g. Customers, Staff)"
+              autoFocus
+              className="w-full mt-2 bg-[var(--background)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
+            />
+          )}
         </div>
       )}
 
-      {/* Phone & Opening Balance (Party mode only — entries are on parties only) */}
+      {/* Phone & Opening Balance (Party mode only) */}
       {isPartyMode && (
         <>
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 6 }}>
+          <div>
+            <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
               Phone Number (Optional)
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                background: 'var(--bg)',
-                border: '1.5px solid var(--line)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '0 12px',
-              }}
-            >
-              <Phone size={18} color="var(--mute)" style={{ marginRight: 8 }} />
+            </label>
+            <div className="flex items-center bg-[var(--background)] border border-[var(--input)] rounded-xl px-3 focus-within:border-[var(--ring)]">
+              <Phone size={16} className="text-[var(--muted-foreground)] mr-2 shrink-0" />
               <input
                 type="tel"
                 inputMode="tel"
                 value={phone}
                 onChange={e => setPhone(e.target.value)}
                 placeholder="e.g. +91 98765 43210"
-                style={{
-                  flex: 1,
-                  padding: '12px 0',
-                  border: 0,
-                  background: 'none',
-                  outline: 0,
-                  fontSize: '.95rem',
-                  color: 'var(--ink)',
-                }}
+                className="flex-1 py-2.5 border-0 bg-transparent outline-none text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
               />
             </div>
           </div>
 
-          <div
-            style={{
-              background: 'var(--bg)',
-              borderRadius: 14,
-              padding: '12px',
-              marginBottom: 18,
-              border: '1px solid var(--line)',
-            }}
-          >
-            <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 8 }}>
-              Opening Balance (Optional)
+          <div className="bg-[var(--background)] rounded-xl p-3.5 border border-[var(--border)] space-y-2">
+            <div>
+              <div className="text-xs font-semibold text-[var(--foreground)]">
+                Opening Balance (Optional)
+              </div>
+              <div className="text-[11px] text-[var(--muted-foreground)]">
+                Already have an existing balance for this account? Enter it here.
+              </div>
             </div>
             <input
               type="number"
               inputMode="decimal"
               value={openingBalance}
               onChange={e => setOpeningBalance(e.target.value)}
-              placeholder="₹ 0 (Leave blank if none)"
-              className="num"
-              style={{
-                width: '100%',
-                background: 'var(--card)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                padding: '10px 12px',
-                fontSize: '.95rem',
-                color: 'var(--ink)',
-                outline: 0,
-                marginBottom: 8,
-              }}
+              placeholder="₹ 0 (Leave blank if starting fresh)"
+              className="num w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
             />
 
             {parseFloat(openingBalance) > 0 && (
-              <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+              <div className="grid grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setBalanceType('owe_you')}
-                  style={{
-                    flex: 1,
-                    padding: '8px',
-                    borderRadius: 8,
-                    fontSize: '.78rem',
-                    fontWeight: 600,
-                    background: balanceType === 'owe_you' ? 'var(--green)' : 'var(--card)',
-                    color: balanceType === 'owe_you' ? '#ffffff' : 'var(--ink)',
-                    border: `1px solid ${balanceType === 'owe_you' ? 'var(--green)' : 'var(--line)'}`,
-                    cursor: 'pointer',
-                  }}
+                  className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
+                    balanceType === 'owe_you'
+                      ? 'bg-[var(--emerald)] text-white border-[var(--emerald)]'
+                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]'
+                  }`}
                 >
-                  They owe you (Receivable)
+                  They owe you
                 </button>
                 <button
                   type="button"
                   onClick={() => setBalanceType('you_owe')}
-                  style={{
-                    flex: 1,
-                    padding: '8px',
-                    borderRadius: 8,
-                    fontSize: '.78rem',
-                    fontWeight: 600,
-                    background: balanceType === 'you_owe' ? 'var(--red)' : 'var(--card)',
-                    color: balanceType === 'you_owe' ? '#ffffff' : 'var(--ink)',
-                    border: `1px solid ${balanceType === 'you_owe' ? 'var(--red)' : 'var(--line)'}`,
-                    cursor: 'pointer',
-                  }}
+                  className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
+                    balanceType === 'you_owe'
+                      ? 'bg-[var(--rose)] text-white border-[var(--rose)]'
+                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]'
+                  }`}
                 >
-                  You owe them (Payable)
+                  You owe them
                 </button>
               </div>
             )}
@@ -542,9 +325,9 @@ function AddPartySheetForm({
         {saving
           ? 'Saving...'
           : isPartyMode
-          ? 'Create Party'
+          ? 'Create Account'
           : 'Create Category'}
       </PrimaryBtn>
-    </>
+    </div>
   );
 }

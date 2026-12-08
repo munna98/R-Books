@@ -154,13 +154,13 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
 
   const filtersArr: string[] = [];
   if (categoryFilter !== 'all') filtersArr.push(`Category: ${categoryFilter}`);
-  if (partyFilter !== 'all') filtersArr.push(`Party: ${partyFilter}`);
-  if (accountFilter !== 'all') filtersArr.push(`Account: ${accountFilter}`);
+  if (partyFilter !== 'all') filtersArr.push(`Account: ${partyFilter}`);
+  if (accountFilter !== 'all') filtersArr.push(`Mode: ${accountFilter}`);
   if (typeFilter !== 'all') filtersArr.push(`Type: ${typeFilter.toUpperCase()}`);
   const filterDesc =
     filtersArr.length > 0
       ? filtersArr.join('  •  ')
-      : 'All Categories  •  All Parties  •  All Payment Accounts';
+      : 'All Categories  •  All Accounts  •  All Payment Modes';
 
   ctx.fillStyle = '#64748B';
   ctx.font = '500 12px system-ui, -apple-system, sans-serif';
@@ -256,8 +256,8 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
 
   ctx.textAlign = 'left';
   ctx.fillText('DATE', colDateX, curY + 22);
-  ctx.fillText('PARTY / CATEGORY', colDescX, curY + 22);
-  ctx.fillText('ACCOUNT', colAccX, curY + 22);
+  ctx.fillText('ACCOUNT / CATEGORY', colDescX, curY + 22);
+  ctx.fillText('MODE', colAccX, curY + 22);
   ctx.textAlign = 'right';
   ctx.fillText('AMOUNT', colAmtX, curY + 22);
 

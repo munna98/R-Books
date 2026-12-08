@@ -2,22 +2,26 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import {
-  Download,
-  Share2,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Banknote,
   Calendar,
   Check,
-  ReceiptText,
-  SlidersHorizontal,
-  X,
-  RotateCcw,
   ChevronDown,
+  Download,
   FolderKanban,
+  Landmark,
+  ReceiptText,
+  RotateCcw,
+  Share2,
+  SlidersHorizontal,
   User,
+  X,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { formatDDMMYYYY, inr, isoDate } from '@/lib/store';
 import { shareStatementImage } from '@/lib/statementImage';
-import { Card, Sheet, GrabHandle, PrimaryBtn } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, GrabHandle, PrimaryBtn, Sheet } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry } from '@/lib/types';
 
@@ -185,7 +189,7 @@ export default function StatementsView({
   const closingBalance = openingBalance + netPeriod;
 
   function handleDownloadCSV() {
-    const headers = ['Date', 'Category', 'Party', 'Account', 'Type', 'Amount (INR)', 'Note'];
+    const headers = ['Date', 'Category', 'Account', 'Payment Mode', 'Type', 'Amount (INR)', 'Note'];
     const rows = periodEntries.map(e => [
       formatDDMMYYYY(e.date),
       `"${(e.category || 'General').replace(/"/g, '""')}"`,
@@ -243,234 +247,141 @@ export default function StatementsView({
   }
 
   return (
-    <div style={{ padding: '16px 16px 24px' }}>
+    <div className="p-4 space-y-4">
       {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          margin: '4px 0 14px',
-        }}
-      >
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0 }}>Statements</h2>
+          <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)] m-0">
+            Statements
+          </h1>
+          <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
+            Filter &amp; export passbook records
+          </p>
         </div>
 
-        {/* Share & Download buttons */}
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
             onClick={handleShareImage}
             disabled={isSharing}
-            title="Share Statement Image to WhatsApp"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: '7px 11px',
-              borderRadius: 10,
-              background: shareSuccess ? 'rgba(34,197,94,0.1)' : 'var(--card)',
-              border: `1px solid ${shareSuccess ? 'var(--green)' : 'var(--line)'}`,
-              color: shareSuccess ? 'var(--green)' : 'var(--ink)',
-              fontSize: '.75rem',
-              fontWeight: 600,
-              cursor: isSharing ? 'wait' : 'pointer',
-              boxShadow: 'var(--shadow-sm)',
-              opacity: isSharing ? 0.7 : 1,
-            }}
+            title="Share statement image"
           >
             {isSharing ? (
               <span>Creating...</span>
             ) : shareSuccess ? (
               <>
-                <Check size={14} color="var(--green)" />
-                <span>{shareSuccess}</span>
+                <Check size={13} className="text-[var(--emerald)]" />
+                <span className="text-[var(--emerald)]">{shareSuccess}</span>
               </>
             ) : (
               <>
-                <Share2 size={14} color="var(--accent)" />
-                <span>Share Image</span>
+                <Share2 size={13} />
+                <span>Share</span>
               </>
             )}
-          </button>
+          </Button>
 
-          <button
+          <Button
+            variant="default"
+            size="sm"
             onClick={handleDownloadCSV}
             title="Download Excel / CSV"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              padding: '7px 10px',
-              borderRadius: 10,
-              background: 'var(--accent)',
-              color: '#ffffff',
-              border: 0,
-              fontSize: '.75rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              boxShadow: '0 2px 8px rgba(30,58,138,0.25)',
-            }}
           >
-            <Download size={14} />
-            <span>Excel / CSV</span>
-          </button>
+            <Download size={13} />
+            <span>CSV</span>
+          </Button>
         </div>
       </div>
 
-      {/* Quick Filter Chips Bar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          overflowX: 'auto',
-          paddingBottom: 4,
-          marginBottom: 12,
-          scrollbarWidth: 'none',
-          msOverflowStyle: 'none',
-          WebkitOverflowScrolling: 'touch',
-        }}
-      >
+      {/* Quick Filter Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
         <button
           type="button"
           onClick={() => setFilterSheetOpen(true)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            padding: '7px 11px',
-            borderRadius: 20,
-            background: activeFilterCount > 0 ? 'var(--accent)' : 'var(--card)',
-            color: activeFilterCount > 0 ? '#ffffff' : 'var(--ink)',
-            border: `1.5px solid ${activeFilterCount > 0 ? 'var(--accent)' : 'var(--line)'}`,
-            fontSize: '.78rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-            flexShrink: 0,
-            boxShadow: activeFilterCount > 0 ? '0 2px 8px rgba(30,58,138,0.25)' : 'none',
-            whiteSpace: 'nowrap',
-          }}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border shrink-0 transition-colors ${
+            activeFilterCount > 0
+              ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+          }`}
         >
-          <SlidersHorizontal size={13} />
+          <SlidersHorizontal size={12} />
           <span>Filters</span>
           {activeFilterCount > 0 && (
-            <span
-              style={{
-                background: '#ffffff',
-                color: 'var(--accent)',
-                borderRadius: '50%',
-                width: 17,
-                height: 17,
-                fontSize: '.68rem',
-                display: 'grid',
-                placeItems: 'center',
-                fontWeight: 800,
-              }}
-            >
+            <span className="w-4 h-4 rounded-full bg-[var(--primary-foreground)] text-[var(--primary)] text-[10px] font-bold grid place-items-center">
               {activeFilterCount}
             </span>
           )}
         </button>
 
-        {/* Date Filter Pill */}
         <button
           type="button"
           onClick={() => setFilterSheetOpen(true)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            padding: '7px 11px',
-            borderRadius: 20,
-            background: preset !== 'this_month' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
-            color: preset !== 'this_month' ? 'var(--accent)' : 'var(--ink)',
-            border: `1.5px solid ${preset !== 'this_month' ? 'var(--accent)' : 'var(--line)'}`,
-            fontSize: '.78rem',
-            fontWeight: 600,
-            cursor: 'pointer',
-            flexShrink: 0,
-            whiteSpace: 'nowrap',
-          }}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 transition-colors ${
+            preset !== 'this_month'
+              ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
+              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+          }`}
         >
-          <Calendar size={13} />
+          <Calendar size={12} />
           <span>{presetLabel}</span>
-          <ChevronDown size={13} style={{ opacity: 0.6 }} />
+          <ChevronDown size={12} className="opacity-60" />
         </button>
 
-        {/* Category Filter Pill */}
         <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: '7px 11px',
-            borderRadius: 20,
-            background: categoryFilter !== 'all' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
-            color: categoryFilter !== 'all' ? 'var(--accent)' : 'var(--ink)',
-            border: `1.5px solid ${categoryFilter !== 'all' ? 'var(--accent)' : 'var(--line)'}`,
-            fontSize: '.78rem',
-            fontWeight: 600,
-            cursor: 'pointer',
-            flexShrink: 0,
-            whiteSpace: 'nowrap',
-          }}
           onClick={() => setFilterSheetOpen(true)}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
+            categoryFilter !== 'all'
+              ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
+              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+          }`}
         >
-          <FolderKanban size={13} />
+          <FolderKanban size={12} />
           <span>{categoryFilter === 'all' ? 'All Categories' : categoryFilter}</span>
           {categoryFilter !== 'all' ? (
-            <span
+            <button
+              type="button"
               onClick={e => {
                 e.stopPropagation();
                 handleCategoryFilterChange('all');
               }}
-              style={{ marginLeft: 2, display: 'inline-flex', alignItems: 'center' }}
+              aria-label="Clear category filter"
+              className="ml-0.5 inline-flex items-center"
             >
-              <X size={13} />
-            </span>
+              <X size={12} />
+            </button>
           ) : (
-            <ChevronDown size={13} style={{ opacity: 0.6 }} />
+            <ChevronDown size={12} className="opacity-60" />
           )}
         </div>
 
-        {/* Party Filter Pill */}
         <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: '7px 11px',
-            borderRadius: 20,
-            background: partyFilter !== 'all' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
-            color: partyFilter !== 'all' ? 'var(--accent)' : 'var(--ink)',
-            border: `1.5px solid ${partyFilter !== 'all' ? 'var(--accent)' : 'var(--line)'}`,
-            fontSize: '.78rem',
-            fontWeight: 600,
-            cursor: 'pointer',
-            flexShrink: 0,
-            whiteSpace: 'nowrap',
-          }}
           onClick={() => setFilterSheetOpen(true)}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
+            partyFilter !== 'all'
+              ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
+              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+          }`}
         >
-          <User size={13} />
-          <span>{partyFilter === 'all' ? 'All Parties' : partyFilter}</span>
+          <User size={12} />
+          <span>{partyFilter === 'all' ? 'All Accounts' : partyFilter}</span>
           {partyFilter !== 'all' ? (
-            <span
+            <button
+              type="button"
               onClick={e => {
                 e.stopPropagation();
                 setPartyFilter('all');
               }}
-              style={{ marginLeft: 2, display: 'inline-flex', alignItems: 'center' }}
+              aria-label="Clear party filter"
+              className="ml-0.5 inline-flex items-center"
             >
-              <X size={13} />
-            </span>
+              <X size={12} />
+            </button>
           ) : (
-            <ChevronDown size={13} style={{ opacity: 0.6 }} />
+            <ChevronDown size={12} className="opacity-60" />
           )}
         </div>
 
-        {/* Account Filter Pill */}
         <button
           type="button"
           onClick={() => {
@@ -478,32 +389,17 @@ export default function StatementsView({
               curr === 'all' ? 'Cash' : curr === 'Cash' ? 'Bank' : 'all'
             );
           }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            padding: '7px 11px',
-            borderRadius: 20,
-            background: accountFilter !== 'all' ? 'rgba(30,58,138,0.08)' : 'var(--card)',
-            color: accountFilter !== 'all' ? 'var(--accent)' : 'var(--ink)',
-            border: `1.5px solid ${accountFilter !== 'all' ? 'var(--accent)' : 'var(--line)'}`,
-            fontSize: '.78rem',
-            fontWeight: 600,
-            cursor: 'pointer',
-            flexShrink: 0,
-            whiteSpace: 'nowrap',
-          }}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 transition-colors ${
+            accountFilter !== 'all'
+              ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
+              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+          }`}
         >
-          <span>
-            {accountFilter === 'all'
-              ? 'All Accounts'
-              : accountFilter === 'Cash'
-              ? '💵 Cash'
-              : '🏦 Bank'}
-          </span>
+          {accountFilter === 'Cash' && <Banknote size={12} />}
+          {accountFilter === 'Bank' && <Landmark size={12} />}
+          <span>{accountFilter === 'all' ? 'All Modes' : accountFilter}</span>
         </button>
 
-        {/* Type Filter Pill */}
         <button
           type="button"
           onClick={() => {
@@ -511,49 +407,14 @@ export default function StatementsView({
               curr === 'all' ? 'in' : curr === 'in' ? 'out' : 'all'
             );
           }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            padding: '7px 11px',
-            borderRadius: 20,
-            background:
-              typeFilter === 'in'
-                ? 'rgba(34,197,94,0.1)'
-                : typeFilter === 'out'
-                ? 'rgba(239,68,68,0.1)'
-                : 'var(--card)',
-            color:
-              typeFilter === 'in'
-                ? 'var(--green)'
-                : typeFilter === 'out'
-                ? 'var(--red)'
-                : 'var(--ink)',
-            border: `1.5px solid ${
-              typeFilter === 'in'
-                ? 'var(--green)'
-                : typeFilter === 'out'
-                ? 'var(--red)'
-                : 'var(--line)'
-            }`,
-            fontSize: '.78rem',
-            fontWeight: 600,
-            cursor: 'pointer',
-            flexShrink: 0,
-            whiteSpace: 'nowrap',
-          }}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 transition-colors ${
+            typeFilter === 'in'
+              ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border-[var(--emerald-border)]'
+              : typeFilter === 'out'
+              ? 'bg-[var(--rose-soft)] text-[var(--rose)] border-[var(--rose-border)]'
+              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+          }`}
         >
-          {typeFilter !== 'all' && (
-            <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: typeFilter === 'in' ? 'var(--green)' : 'var(--red)',
-                display: 'inline-block',
-              }}
-            />
-          )}
           <span>
             {typeFilter === 'all'
               ? 'All Types'
@@ -563,118 +424,96 @@ export default function StatementsView({
           </span>
         </button>
 
-        {/* Reset Filter Button */}
         {activeFilterCount > 0 && (
           <button
             type="button"
             onClick={handleResetFilters}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              padding: '7px 10px',
-              borderRadius: 20,
-              background: 'transparent',
-              color: 'var(--red)',
-              border: '1px solid rgba(239,68,68,0.3)',
-              fontSize: '.75rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              flexShrink: 0,
-              whiteSpace: 'nowrap',
-            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold text-[var(--rose)] border border-[var(--rose-border)] hover:bg-[var(--rose-soft)] shrink-0"
           >
-            <RotateCcw size={12} />
+            <RotateCcw size={11} />
             <span>Reset</span>
           </button>
         )}
       </div>
 
-      {/* Statement Summary Card */}
-      <Card
-        style={{
-          padding: '14px 16px',
-          marginBottom: 14,
-          background: 'linear-gradient(135deg, rgba(30,58,138,0.06) 0%, rgba(15,23,42,0.02) 100%)',
-          border: '1px solid rgba(30,58,138,0.15)',
-        }}
-      >
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr 1.2fr',
-            gap: 8,
-            textAlign: 'center',
-          }}
-        >
+      {/* Summary Card */}
+      <Card className="p-4">
+        <div className="grid grid-cols-3 gap-2 text-center">
           <div>
-            <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase' }}>
-              Cash IN (+)
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+              Cash IN
             </div>
-            <div className="num" style={{ fontWeight: 700, fontSize: '.95rem', color: 'var(--green)', marginTop: 2 }}>
+            <div className="num font-bold text-base mt-0.5" style={{ color: 'var(--emerald)' }}>
               {inr(totalIn)}
             </div>
           </div>
 
-          <div style={{ borderLeft: '1px solid var(--line)', borderRight: '1px solid var(--line)' }}>
-            <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase' }}>
-              Cash OUT (-)
+          <div className="border-x border-[var(--border)]">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+              Cash OUT
             </div>
-            <div className="num" style={{ fontWeight: 700, fontSize: '.95rem', color: 'var(--red)', marginTop: 2 }}>
+            <div className="num font-bold text-base mt-0.5" style={{ color: 'var(--rose)' }}>
               {inr(totalOut)}
             </div>
           </div>
 
           <div>
-            <div style={{ fontSize: '.68rem', color: 'var(--mute)', textTransform: 'uppercase' }}>
-              Closing Balance
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+              Closing
             </div>
             <div
-              className="num"
-              style={{
-                fontWeight: 800,
-                fontSize: '.95rem',
-                color: closingBalance < 0 ? 'var(--red)' : 'var(--ink)',
-                marginTop: 2,
-              }}
+              className="num font-bold text-base mt-0.5"
+              style={{ color: closingBalance < 0 ? 'var(--rose)' : 'var(--foreground)' }}
             >
-              {closingBalance < 0 ? '-' : ''}{inr(closingBalance)}
+              {closingBalance < 0 ? '-' : ''}
+              {inr(closingBalance)}
             </div>
           </div>
         </div>
 
         {startDate && (
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              borderTop: '1px solid var(--line)',
-              marginTop: 10,
-              paddingTop: 8,
-              fontSize: '.75rem',
-              color: 'var(--mute)',
-            }}
-          >
-            <span>Opening Balance: <b>{openingBalance < 0 ? '-' : ''}{inr(openingBalance)}</b></span>
-            <span>Net Change: <b style={{ color: netPeriod >= 0 ? 'var(--green)' : 'var(--red)' }}>{netPeriod < 0 ? '-' : '+'}{inr(netPeriod)}</b></span>
+          <div className="flex items-center justify-between border-t border-[var(--border)] mt-3 pt-2.5 text-xs text-[var(--muted-foreground)]">
+            <span>
+              Opening:{' '}
+              <strong className="num text-[var(--foreground)]">
+                {openingBalance < 0 ? '-' : ''}
+                {inr(openingBalance)}
+              </strong>
+            </span>
+            <span>
+              Net change:{' '}
+              <strong
+                className="num"
+                style={{ color: netPeriod >= 0 ? 'var(--emerald)' : 'var(--rose)' }}
+              >
+                {netPeriod < 0 ? '-' : '+'}
+                {inr(netPeriod)}
+              </strong>
+            </span>
           </div>
         )}
       </Card>
 
-      {/* Statement Table / List */}
-      <div style={{ fontSize: '.76rem', fontWeight: 700, color: 'var(--mute)', textTransform: 'uppercase', letterSpacing: '.4px', marginBottom: 6 }}>
-        Statement Entries ({periodEntries.length})
+      {/* Entries Header */}
+      <div className="flex items-center justify-between px-1">
+        <span className="text-xs font-semibold text-[var(--muted-foreground)] uppercase tracking-wider">
+          Statement Entries ({periodEntries.length})
+        </span>
       </div>
 
       {periodEntries.length === 0 ? (
-        <Card style={{ padding: '36px 16px', textAlign: 'center', color: 'var(--mute)' }}>
-          <ReceiptText size={36} strokeWidth={1.5} style={{ margin: '0 auto 8px', opacity: 0.6 }} />
-          <div style={{ fontWeight: 600 }}>No entries found for this statement period.</div>
-          <div style={{ fontSize: '.8rem', marginTop: 4 }}>
-            Try changing the date range, category, or party filter above.
-          </div>
-        </Card>
+        <EmptyState
+          icon={<ReceiptText size={20} />}
+          title="No entries for this period"
+          description="Try selecting a wider date range or clearing your category or party filters."
+          action={
+            activeFilterCount > 0 ? (
+              <Button variant="outline" size="sm" onClick={handleResetFilters}>
+                Reset filters
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <Card>
           {[...periodEntries].reverse().map((e, idx) => {
@@ -682,238 +521,146 @@ export default function StatementsView({
             const isLast = idx === periodEntries.length - 1;
 
             return (
-              <div
+              <button
                 key={e.id}
+                type="button"
                 onClick={() => openEdit(e)}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '11px 14px',
-                  borderBottom: isLast ? 'none' : '1px solid var(--line)',
-                  cursor: 'pointer',
-                }}
+                className={`w-full text-left flex items-center gap-3 px-3.5 py-3 hover:bg-[var(--muted)]/50 transition-colors ${
+                  isLast ? '' : 'border-b border-[var(--border)]'
+                }`}
               >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 600, fontSize: '.9rem' }}>{e.party}</span>
-                    {e.category && (
-                      <span
-                        style={{
-                          fontSize: '.66rem',
-                          fontWeight: 600,
-                          padding: '1px 6px',
-                          borderRadius: 6,
-                          background: 'rgba(30, 58, 138, 0.08)',
-                          color: 'var(--accent)',
-                        }}
-                      >
-                        {e.category}
-                      </span>
-                    )}
-                    <span
-                      style={{
-                        fontSize: '.66rem',
-                        padding: '1px 6px',
-                        borderRadius: 6,
-                        background: 'var(--bg)',
-                        color: 'var(--mute)',
-                        border: '1px solid var(--line)',
-                      }}
-                    >
-                      {e.account}
+                <div
+                  className={`w-8 h-8 rounded-lg grid place-items-center shrink-0 ${
+                    isIn
+                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                      : 'bg-[var(--rose-soft)] text-[var(--rose)]'
+                  }`}
+                >
+                  {isIn ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                      {e.party}
                     </span>
+                    {e.category && <Badge variant="accent">{e.category}</Badge>}
+                    <Badge variant="outline">{e.account}</Badge>
                   </div>
-                  <div
-                    style={{
-                      fontSize: '.74rem',
-                      color: 'var(--mute)',
-                      marginTop: 2,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
+                  <div className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">
                     {formatDDMMYYYY(e.date)}
                     {e.note ? ` · ${e.note}` : ''}
                   </div>
                 </div>
 
-                <div style={{ textAlign: 'right', marginLeft: 12 }}>
+                <div className="text-right shrink-0 ml-2">
                   <div
-                    className="num"
-                    style={{
-                      fontWeight: 700,
-                      fontSize: '.95rem',
-                      color: isIn ? 'var(--green)' : 'var(--red)',
-                    }}
+                    className="num font-bold text-sm"
+                    style={{ color: isIn ? 'var(--emerald)' : 'var(--rose)' }}
                   >
-                    {isIn ? '+' : '-'}{inr(e.amount)}
+                    {isIn ? '+' : '-'}
+                    {inr(e.amount)}
                   </div>
                   {e.runningBalance !== undefined && (
-                    <div style={{ fontSize: '.68rem', color: 'var(--mute)', marginTop: 1 }}>
-                      Bal: {e.runningBalance < 0 ? '-' : ''}{inr(e.runningBalance)}
+                    <div className="num text-[11px] text-[var(--muted-foreground)] mt-0.5">
+                      Bal {e.runningBalance < 0 ? '-' : ''}
+                      {inr(e.runningBalance)}
                     </div>
                   )}
                 </div>
-              </div>
+              </button>
             );
           })}
         </Card>
       )}
 
-      {/* Comprehensive Mobile Filter Bottom Sheet */}
-      <Sheet open={filterSheetOpen} onClose={() => setFilterSheetOpen(false)}>
+      {/* Filter Bottom Sheet */}
+      <Sheet
+        open={filterSheetOpen}
+        onClose={() => setFilterSheetOpen(false)}
+        title="Statement Filters"
+        description="Narrow down entries by date, category, account, or payment mode"
+      >
         <GrabHandle />
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 16,
-            paddingBottom: 10,
-            borderBottom: '1px solid var(--line)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <SlidersHorizontal size={18} color="var(--accent)" />
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>Statement Filters</h3>
-          </div>
-          {activeFilterCount > 0 && (
+
+        {activeFilterCount > 0 && (
+          <div className="flex justify-end mb-3">
             <button
               type="button"
               onClick={handleResetFilters}
-              style={{
-                background: 'none',
-                border: 0,
-                color: 'var(--red)',
-                fontSize: '.82rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-              }}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rose)] hover:underline"
             >
-              <RotateCcw size={13} />
-              <span>Reset All</span>
+              <RotateCcw size={12} />
+              <span>Reset all filters</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* 1. Date Range Section */}
-        <div style={{ marginBottom: 16 }}>
-          <div
-            style={{
-              fontSize: '.78rem',
-              fontWeight: 700,
-              color: 'var(--mute)',
-              marginBottom: 8,
-              textTransform: 'uppercase',
-              letterSpacing: '.4px',
-            }}
-          >
+        {/* 1. Date Range */}
+        <div className="mb-4">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
             Date Range
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
+          <div className="grid grid-cols-3 gap-1.5 mb-2">
             {[
               { v: 'this_month', label: 'This Month' },
               { v: 'last_month', label: 'Last Month' },
               { v: 'this_year', label: 'This Year' },
               { v: 'all', label: 'All Time' },
               { v: 'custom', label: 'Custom' },
-            ].map(opt => (
-              <button
-                key={opt.v}
-                type="button"
-                onClick={() => setPreset(opt.v as DatePreset)}
-                style={{
-                  padding: '9px 4px',
-                  borderRadius: 10,
-                  fontSize: '.8rem',
-                  fontWeight: 600,
-                  textAlign: 'center',
-                  background: preset === opt.v ? 'var(--accent)' : 'var(--bg)',
-                  color: preset === opt.v ? '#ffffff' : 'var(--ink)',
-                  border: `1.5px solid ${preset === opt.v ? 'var(--accent)' : 'var(--line)'}`,
-                  cursor: 'pointer',
-                  transition: 'all .15s',
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
+            ].map(opt => {
+              const active = preset === opt.v;
+              return (
+                <button
+                  key={opt.v}
+                  type="button"
+                  onClick={() => setPreset(opt.v as DatePreset)}
+                  className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
+                    active
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
 
           {preset === 'custom' && (
-            <div
-              style={{
-                display: 'flex',
-                gap: 8,
-                marginTop: 8,
-                background: 'var(--bg)',
-                padding: '10px 12px',
-                borderRadius: 12,
-                border: '1px solid var(--line)',
-              }}
-            >
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '.72rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 4 }}>
+            <div className="grid grid-cols-2 gap-2 mt-2 bg-[var(--background)] p-3 rounded-xl border border-[var(--border)]">
+              <div>
+                <div className="text-[11px] font-medium text-[var(--muted-foreground)] mb-1">
                   From
                 </div>
                 <input
                   type="date"
                   value={customStart}
                   onChange={e => setCustomStart(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'var(--card)',
-                    border: '1.5px solid var(--line)',
-                    borderRadius: 10,
-                    padding: '8px 10px',
-                    fontSize: '.85rem',
-                    color: 'var(--ink)',
-                  }}
+                  className="w-full bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
                 />
               </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '.72rem', fontWeight: 600, color: 'var(--mute)', marginBottom: 4 }}>
+              <div>
+                <div className="text-[11px] font-medium text-[var(--muted-foreground)] mb-1">
                   To
                 </div>
                 <input
                   type="date"
                   value={customEnd}
                   onChange={e => setCustomEnd(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'var(--card)',
-                    border: '1.5px solid var(--line)',
-                    borderRadius: 10,
-                    padding: '8px 10px',
-                    fontSize: '.85rem',
-                    color: 'var(--ink)',
-                  }}
+                  className="w-full bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
                 />
               </div>
             </div>
           )}
         </div>
 
-        {/* 2. Category Filter Section */}
-        <div style={{ marginBottom: 14 }}>
-          <div
-            style={{
-              fontSize: '.78rem',
-              fontWeight: 700,
-              color: 'var(--mute)',
-              marginBottom: 8,
-              textTransform: 'uppercase',
-              letterSpacing: '.4px',
-            }}
-          >
+        {/* 2. Category */}
+        <div className="mb-4">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
             Category
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <div className="flex flex-wrap gap-1.5">
             {[
               { v: 'all', label: 'All Categories' },
               ...allCategoryNames.map(c => ({ v: c, label: c })),
@@ -924,16 +671,11 @@ export default function StatementsView({
                   key={opt.v}
                   type="button"
                   onClick={() => handleCategoryFilterChange(opt.v)}
-                  style={{
-                    padding: '6px 11px',
-                    borderRadius: 16,
-                    fontSize: '.78rem',
-                    fontWeight: 600,
-                    background: isActive ? 'var(--accent)' : 'var(--bg)',
-                    color: isActive ? '#ffffff' : 'var(--ink)',
-                    border: `1.5px solid ${isActive ? 'var(--accent)' : 'var(--line)'}`,
-                    cursor: 'pointer',
-                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                    isActive
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                  }`}
                 >
                   {opt.label}
                 </button>
@@ -942,41 +684,19 @@ export default function StatementsView({
           </div>
         </div>
 
-        {/* 3. Party Filter Section */}
-        <div style={{ marginBottom: 16 }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 8,
-            }}
-          >
-            <div
-              style={{
-                fontSize: '.78rem',
-                fontWeight: 700,
-                color: 'var(--mute)',
-                textTransform: 'uppercase',
-                letterSpacing: '.4px',
-              }}
-            >
-              Party
-            </div>
+        {/* 3. Account (Ledger) */}
+        <div className="mb-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              Account
+            </span>
             {partyFilter !== 'all' && (
               <button
                 type="button"
                 onClick={() => setPartyFilter('all')}
-                style={{
-                  background: 'none',
-                  border: 0,
-                  color: 'var(--accent)',
-                  fontSize: '.75rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
+                className="text-xs font-semibold text-[var(--accent-foreground)] hover:underline"
               >
-                Clear (Show All)
+                Show All
               </button>
             )}
           </div>
@@ -988,129 +708,76 @@ export default function StatementsView({
             allowCreate={false}
             placeholder={
               categoryFilter === 'all'
-                ? 'Search Party or phone (empty for all)...'
-                : `Search Party in ${categoryFilter}...`
+                ? 'Search account or phone (empty for all)...'
+                : `Search account in ${categoryFilter}...`
             }
           />
         </div>
 
-        {/* 4. Payment Account Filter Section */}
-        <div style={{ marginBottom: 16 }}>
-          <div
-            style={{
-              fontSize: '.78rem',
-              fontWeight: 700,
-              color: 'var(--mute)',
-              marginBottom: 8,
-              textTransform: 'uppercase',
-              letterSpacing: '.4px',
-            }}
-          >
-            Payment Account
+        {/* 4. Payment Mode */}
+        <div className="mb-4">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
+            Payment Mode
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          <div className="grid grid-cols-3 gap-2">
             {[
-              { v: 'all', label: 'All Accounts' },
-              { v: 'Cash', label: '💵 Cash Only' },
-              { v: 'Bank', label: '🏦 Bank Only' },
-            ].map(opt => (
-              <button
-                key={opt.v}
-                type="button"
-                onClick={() => setAccountFilter(opt.v as AccountFilter)}
-                style={{
-                  padding: '10px 4px',
-                  borderRadius: 12,
-                  fontSize: '.82rem',
-                  fontWeight: 600,
-                  textAlign: 'center',
-                  background: accountFilter === opt.v ? 'var(--accent)' : 'var(--bg)',
-                  color: accountFilter === opt.v ? '#ffffff' : 'var(--ink)',
-                  border: `1.5px solid ${accountFilter === opt.v ? 'var(--accent)' : 'var(--line)'}`,
-                  cursor: 'pointer',
-                  transition: 'all .15s',
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
+              { v: 'all', label: 'All Modes' },
+              { v: 'Cash', label: 'Cash Only' },
+              { v: 'Bank', label: 'Bank Only' },
+            ].map(opt => {
+              const active = accountFilter === opt.v;
+              return (
+                <button
+                  key={opt.v}
+                  type="button"
+                  onClick={() => setAccountFilter(opt.v as AccountFilter)}
+                  className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
+                    active
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* 5. Type Filter Section */}
-        <div style={{ marginBottom: 20 }}>
-          <div
-            style={{
-              fontSize: '.78rem',
-              fontWeight: 700,
-              color: 'var(--mute)',
-              marginBottom: 8,
-              textTransform: 'uppercase',
-              letterSpacing: '.4px',
-            }}
-          >
+        {/* 5. Transaction Type */}
+        <div className="mb-5">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
             Transaction Type
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          <div className="grid grid-cols-3 gap-2">
             {[
-              { v: 'all', label: 'All Types', dot: null },
-              { v: 'in', label: 'Cash IN', dot: 'var(--green)' },
-              { v: 'out', label: 'Cash OUT', dot: 'var(--red)' },
-            ].map(opt => (
-              <button
-                key={opt.v}
-                type="button"
-                onClick={() => setTypeFilter(opt.v as TypeFilter)}
-                style={{
-                  padding: '10px 4px',
-                  borderRadius: 12,
-                  fontSize: '.82rem',
-                  fontWeight: 600,
-                  textAlign: 'center',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 5,
-                  background:
-                    typeFilter === opt.v
+              { v: 'all', label: 'All Types' },
+              { v: 'in', label: 'Cash IN' },
+              { v: 'out', label: 'Cash OUT' },
+            ].map(opt => {
+              const active = typeFilter === opt.v;
+              return (
+                <button
+                  key={opt.v}
+                  type="button"
+                  onClick={() => setTypeFilter(opt.v as TypeFilter)}
+                  className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
+                    active
                       ? opt.v === 'in'
-                        ? 'var(--green)'
+                        ? 'bg-[var(--emerald)] text-white border-[var(--emerald)]'
                         : opt.v === 'out'
-                        ? 'var(--red)'
-                        : 'var(--accent)'
-                      : 'var(--bg)',
-                  color: typeFilter === opt.v ? '#ffffff' : 'var(--ink)',
-                  border: `1.5px solid ${
-                    typeFilter === opt.v
-                      ? opt.v === 'in'
-                        ? 'var(--green)'
-                        : opt.v === 'out'
-                        ? 'var(--red)'
-                        : 'var(--accent)'
-                      : 'var(--line)'
-                  }`,
-                  cursor: 'pointer',
-                  transition: 'all .15s',
-                }}
-              >
-                {opt.dot && (
-                  <span
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: '50%',
-                      background: typeFilter === opt.v ? '#ffffff' : opt.dot,
-                      display: 'inline-block',
-                    }}
-                  />
-                )}
-                <span>{opt.label}</span>
-              </button>
-            ))}
+                        ? 'bg-[var(--rose)] text-white border-[var(--rose)]'
+                        : 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Apply Action Button */}
         <PrimaryBtn onClick={() => setFilterSheetOpen(false)}>
           Show {periodEntries.length} {periodEntries.length === 1 ? 'Entry' : 'Entries'}
         </PrimaryBtn>

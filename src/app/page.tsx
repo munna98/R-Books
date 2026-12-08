@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Cloud, HardDrive, HelpCircle, Moon, Sun } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import BottomNav from '@/components/BottomNav';
 import HomeView from '@/components/views/HomeView';
@@ -8,13 +9,47 @@ import LoansView from '@/components/views/LoansView';
 import StatementsView from '@/components/views/StatementsView';
 import ReportsView from '@/components/views/ReportsView';
 import AddEntrySheet from '@/components/sheets/AddEntrySheet';
+import QuickGuideSheet from '@/components/QuickGuideSheet';
 import type { Entry, EntryType } from '@/lib/types';
 
 export type View = 'home' | 'loans' | 'statements' | 'reports';
 
+const THEME_EVENT = 'rbooks-theme-change';
+
+function subscribeTheme(callback: () => void) {
+  const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+  window.addEventListener(THEME_EVENT, callback);
+  media?.addEventListener('change', callback);
+  return () => {
+    window.removeEventListener(THEME_EVENT, callback);
+    media?.removeEventListener('change', callback);
+  };
+}
+
+function getThemeSnapshot(): 'light' | 'dark' {
+  try {
+    const saved = localStorage.getItem('rbooks-theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
 export default function App() {
-  const { isLoaded } = useKhata();
+  const { isLoaded, isBackendConnected } = useKhata();
   const [view, setView] = useState<View>('home');
+  const [guideOpen, setGuideOpen] = useState(false);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  const theme = useSyncExternalStore<'light' | 'dark'>(
+    subscribeTheme,
+    getThemeSnapshot,
+    () => 'light'
+  );
 
   // Unified Entry Sheet state
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -22,6 +57,26 @@ export default function App() {
   const [sheetCategory, setSheetCategory] = useState<string>('');
   const [sheetParty, setSheetParty] = useState<string>('');
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('rbooks-theme');
+      if (saved === 'dark' || saved === 'light') {
+        document.documentElement.setAttribute('data-theme', saved);
+      } else {
+        document.documentElement.removeAttribute('data-theme');
+      }
+    } catch {}
+  }, [theme]);
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    try {
+      localStorage.setItem('rbooks-theme', next);
+    } catch {}
+    document.documentElement.setAttribute('data-theme', next);
+    window.dispatchEvent(new Event(THEME_EVENT));
+  };
 
   const openAdd = (type: EntryType = 'in', category = '', party = '') => {
     setEditEntry(null);
@@ -41,40 +96,80 @@ export default function App() {
 
   if (!isLoaded) {
     return (
-      <div
-        style={{
-          maxWidth: 480,
-          margin: '0 auto',
-          height: '100dvh',
-          background: 'var(--bg)',
-        }}
-      />
+      <div className="max-w-[500px] mx-auto h-dvh bg-[var(--background)] md:border-x md:border-[var(--border)] p-4 flex flex-col gap-4">
+        <div className="h-10 w-36 rounded-xl bg-[var(--muted)] animate-pulse" />
+        <div className="h-44 w-full rounded-2xl bg-[var(--muted)] animate-pulse" />
+        <div className="h-11 w-full rounded-xl bg-[var(--muted)] animate-pulse" />
+        <div className="h-28 w-full rounded-2xl bg-[var(--muted)] animate-pulse" />
+        <div className="h-28 w-full rounded-2xl bg-[var(--muted)] animate-pulse" />
+      </div>
     );
   }
 
   return (
-    <div
-      style={{
-        maxWidth: 480,
-        margin: '0 auto',
-        height: '100dvh',
-        display: 'flex',
-        flexDirection: 'column',
-        position: 'relative',
-        background: 'var(--bg)',
-      }}
-    >
-      {/* Main scrollable area */}
-      <main
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          overscrollBehavior: 'contain',
-          padding: '0 0 84px',
-          paddingTop: 'env(safe-area-inset-top, 0px)',
-        }}
+    <div className="max-w-[500px] mx-auto h-dvh flex flex-col relative bg-[var(--background)] md:border-x md:border-[var(--border)]">
+      {/* Modern App Top Bar */}
+      <header
+        className="sticky top-0 z-20 bg-[var(--background)]/85 backdrop-blur-md border-b border-[var(--border)] px-4 py-2.5 flex items-center justify-between"
+        style={{ paddingTop: 'calc(10px + env(safe-area-inset-top, 0px))' }}
       >
-        {view === 'home' && <HomeView openAdd={openAdd} openEdit={openEdit} />}
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] grid place-items-center font-bold text-sm tracking-tight shadow-[var(--shadow-xs)]">
+            R
+          </div>
+          <div>
+            <div className="font-bold text-sm leading-tight text-[var(--foreground)] tracking-tight">
+              R Books
+            </div>
+            <div className="flex items-center gap-1 text-[10px] text-[var(--muted-foreground)] font-medium">
+              {isBackendConnected ? (
+                <>
+                  <Cloud size={10} className="text-[var(--emerald)]" />
+                  <span>Cloud synced</span>
+                </>
+              ) : (
+                <>
+                  <HardDrive size={10} />
+                  <span>Saved on device</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            aria-label="How to use R Books"
+            title="How to use R Books"
+            className="h-8 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors inline-flex items-center gap-1 text-xs font-medium focus-ring"
+          >
+            <HelpCircle size={14} />
+            <span>Guide</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle color theme"
+            title="Toggle light or dark mode"
+            className="w-8 h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors grid place-items-center focus-ring"
+          >
+            {mounted && theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+        </div>
+      </header>
+
+      {/* Main scrollable area */}
+      <main className="flex-1 overflow-y-auto overscroll-contain pb-24">
+        {view === 'home' && (
+          <HomeView
+            openAdd={openAdd}
+            openEdit={openEdit}
+            onOpenGuide={() => setGuideOpen(true)}
+          />
+        )}
         {view === 'loans' && <LoansView openAdd={openAdd} openEdit={openEdit} />}
         {view === 'statements' && <StatementsView openEdit={openEdit} />}
         {view === 'reports' && <ReportsView />}
@@ -96,6 +191,9 @@ export default function App() {
         editEntry={editEntry}
         onClose={() => setSheetOpen(false)}
       />
+
+      {/* Beginner Quick Guide Sheet */}
+      <QuickGuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

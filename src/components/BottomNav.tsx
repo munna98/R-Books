@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Home, PieChart, FolderKanban, ReceiptText, Plus, type LucideIcon } from 'lucide-react';
+import { Home, PieChart, Users, ReceiptText, Plus, type LucideIcon } from 'lucide-react';
 import { View } from '@/app/page';
 
 interface NavItem {
@@ -12,7 +12,7 @@ interface NavItem {
 
 const LEFT_ITEMS: NavItem[] = [
   { v: 'home', icon: Home, label: 'Home' },
-  { v: 'loans', icon: FolderKanban, label: 'Categories' },
+  { v: 'loans', icon: Users, label: 'Accounts' },
 ];
 
 const RIGHT_ITEMS: NavItem[] = [
@@ -31,21 +31,10 @@ export default function BottomNav({
 }) {
   return (
     <nav
-      style={{
-        position: 'sticky',
-        bottom: 0,
-        background: 'var(--card)',
-        borderTop: '1px solid var(--line)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-around',
-        padding: '6px 8px',
-        paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
-        zIndex: 10,
-        boxShadow: '0 -1px 0 var(--line)',
-      }}
+      aria-label="Primary navigation"
+      className="sticky bottom-0 z-20 bg-[var(--card)]/90 backdrop-blur-md border-t border-[var(--border)] flex items-center justify-around px-2 pt-1.5"
+      style={{ paddingBottom: 'calc(8px + env(safe-area-inset-bottom, 0px))' }}
     >
-      {/* 2 Tabs on the Left */}
       {LEFT_ITEMS.map(({ v, icon, label }) => (
         <NavBtn
           key={v}
@@ -56,30 +45,17 @@ export default function BottomNav({
         />
       ))}
 
-      {/* Center Elevated FAB */}
+      {/* Center Elevated Quick Add Button */}
       <button
+        type="button"
         onClick={onFab}
-        aria-label="Add entry"
-        style={{
-          width: 50,
-          height: 50,
-          borderRadius: '50%',
-          background: 'var(--accent)',
-          color: '#ffffff',
-          boxShadow: '0 4px 16px rgba(30,58,138,0.4)',
-          display: 'grid',
-          placeItems: 'center',
-          marginTop: -20,
-          border: 0,
-          cursor: 'pointer',
-          transition: 'transform .15s',
-          flexShrink: 0,
-        }}
+        aria-label="Record new entry"
+        title="Record new entry"
+        className="w-12 h-12 rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-[var(--shadow-md)] grid place-items-center -mt-4 border border-[var(--border)] shrink-0 hover:opacity-95 transition-transform focus-ring"
       >
-        <Plus size={26} strokeWidth={2.6} />
+        <Plus size={22} strokeWidth={2.5} />
       </button>
 
-      {/* 2 Tabs on the Right */}
       {RIGHT_ITEMS.map(({ v, icon, label }) => (
         <NavBtn
           key={v}
@@ -106,24 +82,22 @@ function NavBtn({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 3,
-        fontSize: '.7rem',
-        fontWeight: active ? 700 : 500,
-        color: active ? 'var(--accent)' : 'var(--mute)',
-        background: 'none',
-        border: 0,
-        cursor: 'pointer',
-        padding: '4px 6px',
-        minWidth: 54,
-      }}
+      className={`flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl min-w-[60px] transition-colors focus-ring ${
+        active
+          ? 'text-[var(--foreground)] font-semibold'
+          : 'text-[var(--muted-foreground)] font-medium hover:text-[var(--foreground)]'
+      }`}
     >
-      <Icon size={19} strokeWidth={active ? 2.4 : 1.8} />
-      <span style={{ letterSpacing: '-0.2px' }}>{label}</span>
+      <div
+        className={`px-3 py-1 rounded-full transition-colors ${
+          active ? 'bg-[var(--muted)]' : 'bg-transparent'
+        }`}
+      >
+        <Icon size={18} strokeWidth={active ? 2.3 : 1.8} />
+      </div>
+      <span className="text-[11px] tracking-tight leading-none">{label}</span>
     </button>
   );
 }

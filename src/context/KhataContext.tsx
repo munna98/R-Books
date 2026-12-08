@@ -575,6 +575,13 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     const cKey = cleanCategory.toLowerCase();
     const pKey = cleanName.toLowerCase();
 
+    const hasTransactions = state.entries.some(
+      e =>
+        e.category.trim().toLowerCase() === cKey &&
+        e.party.trim().toLowerCase() === pKey
+    );
+    if (hasTransactions) return;
+
     setState(s => ({
       ...s,
       parties: s.parties.filter(
@@ -582,13 +589,6 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
           !(
             p.category.trim().toLowerCase() === cKey &&
             p.name.trim().toLowerCase() === pKey
-          )
-      ),
-      entries: s.entries.filter(
-        e =>
-          !(
-            e.category.trim().toLowerCase() === cKey &&
-            e.party.trim().toLowerCase() === pKey
           )
       ),
     }));
@@ -600,7 +600,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         console.error('Failed to delete party from Supabase:', err);
       }
     }
-  }, []);
+  }, [state.entries]);
 
   return (
     <Ctx.Provider
