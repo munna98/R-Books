@@ -52,6 +52,38 @@ export function inr(n: number): string {
   return '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
 
+/** Strip non-numeric characters and keep at most one decimal point. */
+export function sanitizeAmountInput(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  const dotIdx = cleaned.indexOf('.');
+  if (dotIdx === -1) return cleaned;
+  return (
+    cleaned.slice(0, dotIdx + 1) +
+    cleaned.slice(dotIdx + 1).replace(/\./g, '').slice(0, 2)
+  );
+}
+
+/** Format a sanitized numeric string using Indian grouping (e.g. "2500" -> "2,500"). */
+export function formatIndianAmountInput(rawNumeric: string): string {
+  if (!rawNumeric) return '';
+  const hasDot = rawNumeric.includes('.');
+  const [intRaw, decRaw = ''] = rawNumeric.split('.');
+  let formattedInt = '';
+  if (intRaw) {
+    const stripped = intRaw.replace(/^0+(?=\d)/, '');
+    if (stripped.length <= 3) {
+      formattedInt = stripped;
+    } else {
+      const lastThree = stripped.slice(-3);
+      const rest = stripped.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+      formattedInt = `${rest},${lastThree}`;
+    }
+  } else if (hasDot) {
+    formattedInt = '0';
+  }
+  return hasDot ? `${formattedInt}.${decRaw}` : formattedInt;
+}
+
 export function r2(n: number): number {
   return Math.round(n * 100) / 100;
 }

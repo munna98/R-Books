@@ -1,9 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Banknote, Landmark, Plus } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { DEFAULT_CATEGORY, isoDate } from '@/lib/store';
+import {
+  DEFAULT_CATEGORY,
+  formatIndianAmountInput,
+  isoDate,
+  sanitizeAmountInput,
+} from '@/lib/store';
 import { DangerBtn, PrimaryBtn, Sheet } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry, EntryType } from '@/lib/types';
@@ -73,6 +78,39 @@ function AddEntrySheetForm({
 
   const [type, setType] = useState<EntryType>(editEntry ? editEntry.type : initialType);
   const [amount, setAmount] = useState(editEntry ? String(editEntry.amount) : '');
+  const amountInputRef = useRef<HTMLInputElement>(null);
+  const displayAmount = formatIndianAmountInput(amount);
+
+  function handleAmountChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const rawVal = e.target.value;
+    const caret = e.target.selectionStart ?? rawVal.length;
+    const tokensBeforeCaret = rawVal.slice(0, caret).replace(/[^0-9.]/g, '').length;
+
+    const nextRaw = sanitizeAmountInput(rawVal);
+    const nextFormatted = formatIndianAmountInput(nextRaw);
+    setAmount(nextRaw);
+
+    let nextCaret = nextFormatted.length;
+    if (tokensBeforeCaret === 0) {
+      nextCaret = 0;
+    } else {
+      let seen = 0;
+      for (let i = 0; i < nextFormatted.length; i++) {
+        if (nextFormatted[i] !== ',') seen++;
+        if (seen >= tokensBeforeCaret) {
+          nextCaret = i + 1;
+          break;
+        }
+      }
+    }
+
+    requestAnimationFrame(() => {
+      const el = amountInputRef.current;
+      if (el && document.activeElement === el) {
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  }
   const [category, setCategory] = useState(
     editEntry ? editEntry.category || DEFAULT_CATEGORY : initialCategory
   );
@@ -189,7 +227,8 @@ function AddEntrySheetForm({
 
       {/* Hero Amount Box */}
       <div
-        className={`rounded-2xl bg-[var(--background)] border p-4 text-center transition-colors ${
+        onClick={() => amountInputRef.current?.focus()}
+        className={`rounded-2xl bg-[var(--background)] border p-4 text-center transition-colors cursor-text ${
           type === 'in'
             ? 'border-[var(--emerald-border)] focus-within:border-[var(--emerald)]'
             : 'border-[var(--rose-border)] focus-within:border-[var(--rose)]'
@@ -205,19 +244,27 @@ function AddEntrySheetForm({
           >
             ₹
           </span>
-          <input
-            type="number"
-            inputMode="decimal"
-            value={amount}
-            onChange={e => setAmount(e.target.value)}
-            placeholder="0"
-            autoFocus={!editEntry}
-            className="num text-4xl font-bold border-0 outline-none bg-transparent appearance-none text-center p-0 m-0 placeholder:text-[var(--muted-foreground)]/45"
-            style={{
-              width: `${Math.min(12, Math.max(1.5, (amount || '0').length + 0.6))}ch`,
-              color: type === 'in' ? 'var(--emerald)' : 'var(--rose)',
-            }}
-          />
+          <div className="inline-grid items-center justify-items-start max-w-[260px]">
+            <span
+              aria-hidden="true"
+              className="col-start-1 row-start-1 invisible whitespace-pre num text-4xl font-bold px-0.5"
+            >
+              {displayAmount || '0'}
+            </span>
+            <input
+              ref={amountInputRef}
+              type="text"
+              inputMode="decimal"
+              value={displayAmount}
+              onChange={handleAmountChange}
+              placeholder="0"
+              autoFocus={!editEntry}
+              className="col-start-1 row-start-1 w-full min-w-[24px] num text-4xl font-bold border-0 outline-none bg-transparent appearance-none text-left p-0 m-0 placeholder:text-[var(--muted-foreground)]/45"
+              style={{
+                color: type === 'in' ? 'var(--emerald)' : 'var(--rose)',
+              }}
+            />
+          </div>
         </div>
       </div>
 

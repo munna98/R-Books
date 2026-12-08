@@ -107,7 +107,7 @@ export default function App() {
   }
 
   return (
-    <div className="max-w-[500px] mx-auto h-dvh flex flex-col relative bg-[var(--background)] md:border-x md:border-[var(--border)]">
+    <div className="max-w-[500px] mx-auto h-dvh overflow-hidden flex flex-col relative bg-[var(--background)] md:border-x md:border-[var(--border)]">
       {/* Modern App Top Bar */}
       <header
         className="sticky top-0 z-20 bg-[var(--background)]/85 backdrop-blur-md border-b border-[var(--border)] px-4 py-2.5 flex items-center justify-between"
@@ -162,7 +162,7 @@ export default function App() {
       </header>
 
       {/* Main scrollable area */}
-      <main className="flex-1 overflow-y-auto overscroll-contain pb-24">
+      <main className="flex-1 overflow-y-auto overscroll-contain pb-6">
         {view === 'home' && (
           <HomeView
             openAdd={openAdd}

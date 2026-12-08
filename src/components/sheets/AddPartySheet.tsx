@@ -4,7 +4,12 @@ import { useState } from 'react';
 import { FolderKanban, Phone, Plus, User } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { PrimaryBtn, Sheet } from '@/components/ui';
-import { DEFAULT_CATEGORY, isoDate } from '@/lib/store';
+import {
+  DEFAULT_CATEGORY,
+  formatIndianAmountInput,
+  isoDate,
+  sanitizeAmountInput,
+} from '@/lib/store';
 
 export type LedgerCreateMode = 'category' | 'party';
 
@@ -282,10 +287,10 @@ function AddPartySheetForm({
               </div>
             </div>
             <input
-              type="number"
+              type="text"
               inputMode="decimal"
-              value={openingBalance}
-              onChange={e => setOpeningBalance(e.target.value)}
+              value={formatIndianAmountInput(openingBalance)}
+              onChange={e => setOpeningBalance(sanitizeAmountInput(e.target.value))}
               placeholder="₹ 0 (Leave blank if starting fresh)"
               className="num w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
             />

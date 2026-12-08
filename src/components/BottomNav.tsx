@@ -32,8 +32,8 @@ export default function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className="sticky bottom-0 z-20 bg-[var(--card)]/90 backdrop-blur-md border-t border-[var(--border)] flex items-center justify-around px-2 pt-1.5"
-      style={{ paddingBottom: 'calc(8px + env(safe-area-inset-bottom, 0px))' }}
+      className="shrink-0 z-20 bg-[var(--card)]/95 backdrop-blur-md border-t border-[var(--border)] flex items-center justify-around px-2 pt-1.5"
+      style={{ paddingBottom: 'max(6px, calc(env(safe-area-inset-bottom, 0px) - 12px))' }}
     >
       {LEFT_ITEMS.map(({ v, icon, label }) => (
         <NavBtn
