@@ -9,6 +9,11 @@ export interface Entry {
   account: string;     // 'Cash' | 'Bank'
   date: string;        // ISO date YYYY-MM-DD
   note?: string;
+  receiptPath?: string;
+  receiptLocalKey?: string;
+  receiptName?: string;
+  receiptMimeType?: string;
+  receiptSize?: number;
   runningBalance?: number;
 }
 
