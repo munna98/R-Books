@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { CategoryRecord, Entry, EntryType, PartyRecord } from './types';
+import { validateReceiptImage } from './receipts';
 
 export const RBOOK_TABLES = {
   CATEGORIES: 'rbook_categories',
@@ -30,6 +31,7 @@ export interface DbEntryRow {
   account: string;
   date: string;
   note: string | null;
+  receipt_path?: string | null;
   created_at?: string;
 }
 
@@ -136,6 +138,7 @@ export async function fetchEntriesFromDb(): Promise<Entry[]> {
     account: row.account || 'Cash',
     date: row.date,
     note: row.note || '',
+    receiptPath: row.receipt_path || undefined,
   }));
 }
 
@@ -279,6 +282,7 @@ export async function insertEntryIntoDb(
     account: entry.account || 'Cash',
     date: entry.date,
     note: entry.note || '',
+    receipt_path: entry.receiptPath || null,
   };
 
   const { data, error } = await supabase
@@ -302,6 +306,7 @@ export async function insertEntryIntoDb(
     account: row.account,
     date: row.date,
     note: row.note || '',
+    receiptPath: row.receipt_path || undefined,
   };
 }
 
@@ -319,6 +324,7 @@ export async function updateEntryInDb(
   if (fields.account !== undefined) updatePayload.account = fields.account;
   if (fields.date !== undefined) updatePayload.date = fields.date;
   if (fields.note !== undefined) updatePayload.note = fields.note;
+  if (fields.receiptPath !== undefined) updatePayload.receipt_path = fields.receiptPath || null;
   updatePayload.updated_at = new Date().toISOString();
 
   const { error } = await supabase
@@ -344,4 +350,42 @@ export async function deleteEntryFromDb(id: number): Promise<void> {
     console.error(`Error deleting from rbook_entries id ${id}:`, error.message);
     throw error;
   }
+}
+
+const RECEIPT_BUCKET = 'rbook-receipts';
+
+export function getReceiptPublicUrl(path: string): string {
+  if (!supabase) return '';
+  return supabase.storage.from(RECEIPT_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+export async function uploadReceiptImage(entryId: number, file: File): Promise<string> {
+  if (!supabase) throw new Error('Supabase client is not configured');
+  const validationError = validateReceiptImage(file);
+  if (validationError) throw new Error(validationError);
+  const extensionByType: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/heic': 'heic',
+    'image/heif': 'heif',
+  };
+  const extension = extensionByType[file.type.toLowerCase()];
+  const unique = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const path = `${entryId}/${unique}.${extension}`;
+  const { error } = await supabase.storage.from(RECEIPT_BUCKET).upload(path, file, {
+    contentType: file.type,
+    cacheControl: '3600',
+    upsert: false,
+  });
+  if (error) throw error;
+  return path;
+}
+
+export async function deleteReceiptImage(path?: string): Promise<void> {
+  if (!supabase || !path) return;
+  const { error } = await supabase.storage.from(RECEIPT_BUCKET).remove([path]);
+  if (error) throw error;
 }
