@@ -43,16 +43,21 @@ CREATE TABLE IF NOT EXISTS rbook_entries (
   account TEXT NOT NULL DEFAULT 'Cash',
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   note TEXT NOT NULL DEFAULT '',
+  receipt_path TEXT DEFAULT NULL,
   created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
   updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
   FOREIGN KEY (category, party) REFERENCES rbook_parties(category_name, name) ON UPDATE CASCADE ON DELETE CASCADE
 );
+
+-- Idempotent migration for existing databases
+ALTER TABLE rbook_entries ADD COLUMN IF NOT EXISTS receipt_path TEXT DEFAULT NULL;
 
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_rbook_entries_date ON rbook_entries(date DESC);
 CREATE INDEX IF NOT EXISTS idx_rbook_entries_category ON rbook_entries(category);
 CREATE INDEX IF NOT EXISTS idx_rbook_entries_category_party ON rbook_entries(category, party);
 CREATE INDEX IF NOT EXISTS idx_rbook_entries_account ON rbook_entries(account);
+CREATE INDEX IF NOT EXISTS idx_rbook_entries_receipt_path ON rbook_entries(receipt_path) WHERE receipt_path IS NOT NULL;
 
 -- 4. Settings table: rbook_settings
 CREATE TABLE IF NOT EXISTS rbook_settings (
@@ -102,3 +107,24 @@ BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE rbook_entries;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
+
+-- 5. Storage bucket for transaction receipt attachments: rbook-receipts
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'rbook-receipts',
+  'rbook-receipts',
+  true,
+  5242880,
+  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = EXCLUDED.public,
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+-- Storage RLS policies for receipt attachments (idempotent)
+DROP POLICY IF EXISTS "Allow public all access on rbook-receipts" ON storage.objects;
+CREATE POLICY "Allow public all access on rbook-receipts" ON storage.objects
+  FOR ALL TO public
+  USING (bucket_id = 'rbook-receipts')
+  WITH CHECK (bucket_id = 'rbook-receipts');
