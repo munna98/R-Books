@@ -9,11 +9,13 @@ import {
   Eye,
   EyeOff,
   Landmark,
+  Paperclip,
   Search,
   Wallet,
   X,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
+import { hasEntryReceipt } from '@/lib/receipts';
 import { formatDDMMYYYY, inr, isoDate } from '@/lib/store';
 import { Badge, Button, Card, EmptyState } from '@/components/ui';
 import type { Entry, EntryType } from '@/lib/types';
@@ -21,10 +23,12 @@ import type { Entry, EntryType } from '@/lib/types';
 export default function HomeView({
   openAdd,
   openEdit,
+  onViewReceipt,
   onOpenGuide,
 }: {
   openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
+  onViewReceipt?: (entry: Entry) => void;
   onOpenGuide?: () => void;
 }) {
   const {
@@ -374,57 +378,74 @@ export default function HomeView({
                   {dayEntries.map((e, idx) => {
                     const isIn = e.type === 'in';
                     const isLast = idx === dayEntries.length - 1;
+                    const hasReceipt = hasEntryReceipt(e);
 
                     return (
-                      <button
+                      <div
                         key={e.id}
-                        type="button"
-                        onClick={() => openEdit(e)}
-                        className={`w-full text-left flex items-center gap-3 px-3.5 py-3 hover:bg-[var(--muted)]/50 transition-colors ${
+                        className={`flex items-center hover:bg-[var(--muted)]/50 transition-colors ${
                           isLast ? '' : 'border-b border-[var(--border)]'
                         }`}
                       >
-                        <div
-                          className={`w-9 h-9 rounded-xl grid place-items-center shrink-0 ${
-                            isIn
-                              ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
-                              : 'bg-[var(--rose-soft)] text-[var(--rose)]'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={() => openEdit(e)}
+                          className="flex-1 min-w-0 text-left flex items-center gap-3 px-3.5 py-3"
                         >
-                          {isIn ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}
-                        </div>
-
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-semibold text-sm text-[var(--foreground)] truncate">
-                              {e.party}
-                            </span>
-                            {e.category && <Badge variant="accent">{e.category}</Badge>}
-                            <Badge variant="outline">{e.account}</Badge>
-                          </div>
-                          {e.note && (
-                            <div className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">
-                              {e.note}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="text-right shrink-0 ml-2">
                           <div
-                            className="num font-bold text-sm"
-                            style={{ color: isIn ? 'var(--emerald)' : 'var(--rose)' }}
+                            className={`w-9 h-9 rounded-xl grid place-items-center shrink-0 ${
+                              isIn
+                                ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                                : 'bg-[var(--rose-soft)] text-[var(--rose)]'
+                            }`}
                           >
-                            {isIn ? '+' : '-'}
-                            {inr(e.amount)}
+                            {isIn ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}
                           </div>
-                          {e.runningBalance !== undefined && (
-                            <div className="num text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                              Bal {e.runningBalance < 0 ? '-' : ''}
-                              {inr(e.runningBalance)}
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                                {e.party}
+                              </span>
+                              {e.category && <Badge variant="accent">{e.category}</Badge>}
+                              <Badge variant="outline">{e.account}</Badge>
                             </div>
-                          )}
-                        </div>
-                      </button>
+                            {e.note && (
+                              <div className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">
+                                {e.note}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="text-right shrink-0 ml-2">
+                            <div
+                              className="num font-bold text-sm"
+                              style={{ color: isIn ? 'var(--emerald)' : 'var(--rose)' }}
+                            >
+                              {isIn ? '+' : '-'}
+                              {inr(e.amount)}
+                            </div>
+                            {e.runningBalance !== undefined && (
+                              <div className="num text-[11px] text-[var(--muted-foreground)] mt-0.5">
+                                Bal {e.runningBalance < 0 ? '-' : ''}
+                                {inr(e.runningBalance)}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+
+                        {hasReceipt && onViewReceipt && (
+                          <button
+                            type="button"
+                            onClick={() => onViewReceipt(e)}
+                            title="View attached receipt"
+                            aria-label="View attached receipt"
+                            className="mr-3 p-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors shrink-0"
+                          >
+                            <Paperclip size={14} />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </Card>

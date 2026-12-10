@@ -64,3 +64,24 @@ export function validateReceiptImage(file: File): string | null {
   }
   return null;
 }
+
+export function createReceiptLocalKey(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID();
+  }
+  return `receipt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function hasEntryReceipt(entry?: {
+  receiptPath?: string;
+  receiptLocalKey?: string;
+} | null): boolean {
+  return Boolean(entry?.receiptPath || entry?.receiptLocalKey);
+}
+
+export function formatReceiptSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

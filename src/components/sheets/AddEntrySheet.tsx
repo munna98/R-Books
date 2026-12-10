@@ -1,8 +1,24 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Banknote, Landmark, Plus } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Banknote,
+  ImagePlus,
+  Landmark,
+  Loader2,
+  Paperclip,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
+import {
+  formatReceiptSize,
+  hasEntryReceipt,
+  validateReceiptImage,
+} from '@/lib/receipts';
 import {
   DEFAULT_CATEGORY,
   formatIndianAmountInput,
@@ -11,6 +27,7 @@ import {
 } from '@/lib/store';
 import { DangerBtn, PrimaryBtn, Sheet } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
+import ReceiptViewerModal, { useEntryReceiptUrl } from '@/components/ReceiptViewerModal';
 import type { Entry, EntryType } from '@/lib/types';
 
 export default function AddEntrySheet({
@@ -31,27 +48,45 @@ export default function AddEntrySheet({
   const formKey = open
     ? `open-${editEntry?.id ?? 'new'}-${initialType}-${initialCategory}-${initialParty}`
     : 'closed';
+  const [previewState, setPreviewState] = useState<{
+    entry: Entry | null;
+    file: File | null;
+  } | null>(null);
+
+  function handleSheetClose() {
+    setPreviewState(null);
+    onClose();
+  }
 
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title={editEntry ? 'Edit Transaction' : 'Record Transaction'}
-      description={
-        editEntry
-          ? 'Update details or remove this entry'
-          : 'Log money received or paid in seconds'
-      }
-    >
-      <AddEntrySheetForm
-        key={formKey}
-        initialType={initialType}
-        initialCategory={initialCategory}
-        initialParty={initialParty}
-        editEntry={editEntry}
-        onClose={onClose}
+    <>
+      <Sheet
+        open={open}
+        onClose={handleSheetClose}
+        title={editEntry ? 'Edit Transaction' : 'Record Transaction'}
+        description={
+          editEntry
+            ? 'Update details or remove this entry'
+            : 'Log money received or paid in seconds'
+        }
+      >
+        <AddEntrySheetForm
+          key={formKey}
+          initialType={initialType}
+          initialCategory={initialCategory}
+          initialParty={initialParty}
+          editEntry={editEntry}
+          onPreviewReceipt={(file, entry) => setPreviewState({ file, entry })}
+          onClose={handleSheetClose}
+        />
+      </Sheet>
+
+      <ReceiptViewerModal
+        entry={open && previewState ? previewState.entry : null}
+        previewFile={open && previewState ? previewState.file : null}
+        onClose={() => setPreviewState(null)}
       />
-    </Sheet>
+    </>
   );
 }
 
@@ -60,12 +95,14 @@ function AddEntrySheetForm({
   initialCategory,
   initialParty,
   editEntry,
+  onPreviewReceipt,
   onClose,
 }: {
   initialType: EntryType;
   initialCategory: string;
   initialParty: string;
   editEntry?: Entry | null;
+  onPreviewReceipt: (file: File | null, entry: Entry | null) => void;
   onClose: () => void;
 }) {
   const {
@@ -121,7 +158,45 @@ function AddEntrySheetForm({
   );
   const [date, setDate] = useState(editEntry ? editEntry.date : isoDate());
   const [note, setNote] = useState(editEntry ? editEntry.note || '' : '');
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [removeExistingReceipt, setRemoveExistingReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDel, setConfirmDel] = useState(false);
+
+  const hasExistingReceipt = Boolean(
+    editEntry && hasEntryReceipt(editEntry) && !removeExistingReceipt && !receiptFile
+  );
+  const hasAnyReceipt = Boolean(receiptFile || hasExistingReceipt);
+  const { url: previewUrl, loading: previewLoading } = useEntryReceiptUrl(
+    hasExistingReceipt ? editEntry : null,
+    receiptFile
+  );
+
+  function handleReceiptSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const validationError = validateReceiptImage(file);
+    if (validationError) {
+      setReceiptError(validationError);
+      return;
+    }
+
+    setReceiptError(null);
+    setReceiptFile(file);
+    setRemoveExistingReceipt(false);
+  }
+
+  function handleRemoveReceipt() {
+    setReceiptError(null);
+    setReceiptFile(null);
+    if (editEntry && hasEntryReceipt(editEntry)) {
+      setRemoveExistingReceipt(true);
+    }
+  }
 
   function handleCategorySelect(nextCategory: string) {
     setCreatingNewCategory(false);
@@ -154,36 +229,58 @@ function AddEntrySheetForm({
   const numAmount = parseFloat(amount);
   const isValid = numAmount > 0 && party.trim().length > 0 && resolvedCategory.length > 0;
 
-  function handleSave() {
-    if (!isValid) return;
-    const cleanCategory = resolvedCategory;
-    const cleanParty = party.trim();
+  async function handleSave() {
+    if (!isValid || isSaving) return;
+    setIsSaving(true);
+    setReceiptError(null);
 
-    if (editEntry) {
-      updateEntry(editEntry.id, {
-        type,
-        amount: numAmount,
-        category: cleanCategory,
-        party: cleanParty,
-        account,
-        date,
-        note: note.trim(),
-      });
-    } else {
-      addEntry({
-        type,
-        amount: numAmount,
-        category: cleanCategory,
-        party: cleanParty,
-        account,
-        date,
-        note: note.trim(),
-      });
+    try {
+      const cleanCategory = resolvedCategory;
+      const cleanParty = party.trim();
+
+      if (editEntry) {
+        await updateEntry(
+          editEntry.id,
+          {
+            type,
+            amount: numAmount,
+            category: cleanCategory,
+            party: cleanParty,
+            account,
+            date,
+            note: note.trim(),
+          },
+          {
+            receiptFile,
+            removeReceipt: removeExistingReceipt,
+          }
+        );
+      } else {
+        await addEntry(
+          {
+            type,
+            amount: numAmount,
+            category: cleanCategory,
+            party: cleanParty,
+            account,
+            date,
+            note: note.trim(),
+          },
+          receiptFile
+        );
+      }
+      onClose();
+    } catch (err) {
+      setReceiptError(
+        err instanceof Error ? err.message : 'Could not save receipt attachment.'
+      );
+    } finally {
+      setIsSaving(false);
     }
-    onClose();
   }
 
   function handleDelete() {
+    if (isSaving) return;
     if (!confirmDel) {
       setConfirmDel(true);
       return;
@@ -442,10 +539,119 @@ function AddEntrySheetForm({
         </div>
       </div>
 
+      {/* Receipt Attachment */}
+      <div>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="text-xs font-semibold text-[var(--foreground)]">
+            Receipt (Optional)
+          </label>
+          <span className="text-[11px] text-[var(--muted-foreground)]">
+            JPEG, PNG, WebP, HEIC · max 5 MB
+          </span>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          onChange={handleReceiptSelect}
+          className="hidden"
+        />
+
+        {!hasAnyReceipt ? (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isSaving}
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)] hover:border-[var(--ring)] hover:bg-[var(--muted)]/40 transition-colors text-left disabled:opacity-50"
+          >
+            <div className="w-9 h-9 rounded-lg bg-[var(--muted)] grid place-items-center shrink-0 text-[var(--muted-foreground)]">
+              <ImagePlus size={17} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-[var(--foreground)]">
+                Attach receipt image
+              </div>
+              <div className="text-[11px] text-[var(--muted-foreground)] truncate">
+                Take a photo or choose an image from your device
+              </div>
+            </div>
+          </button>
+        ) : (
+          <div className="flex items-center gap-3 p-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+            <button
+              type="button"
+              onClick={() => onPreviewReceipt(receiptFile, editEntry || null)}
+              title="Tap to preview receipt"
+              className="w-12 h-12 rounded-lg overflow-hidden border border-[var(--border)] bg-[var(--muted)] shrink-0 grid place-items-center hover:opacity-90 transition-opacity"
+            >
+              {previewLoading ? (
+                <Loader2 size={16} className="animate-spin text-[var(--muted-foreground)]" />
+              ) : previewUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={previewUrl}
+                  alt="Receipt preview"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Paperclip size={16} className="text-[var(--muted-foreground)]" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onPreviewReceipt(receiptFile, editEntry || null)}
+              className="flex-1 min-w-0 text-left"
+            >
+              <div className="text-xs font-semibold text-[var(--foreground)] truncate">
+                {receiptFile?.name || editEntry?.receiptName || 'Attached receipt'}
+              </div>
+              <div className="text-[11px] text-[var(--muted-foreground)] truncate">
+                {formatReceiptSize(receiptFile?.size ?? editEntry?.receiptSize) ||
+                  'Tap thumbnail to view'}
+              </div>
+            </button>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isSaving}
+                title="Replace receipt"
+                aria-label="Replace receipt"
+                className="px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)] inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+              >
+                <RefreshCw size={12} />
+                <span>Replace</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRemoveReceipt}
+                disabled={isSaving}
+                title="Remove receipt"
+                aria-label="Remove receipt"
+                className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:bg-[var(--rose-soft)] transition-colors disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {receiptError && (
+          <div className="mt-1.5 text-xs font-medium text-[var(--rose)]">
+            {receiptError}
+          </div>
+        )}
+      </div>
+
       {/* Save & Delete */}
       <div className="pt-1 space-y-2">
-        <PrimaryBtn onClick={handleSave} disabled={!isValid}>
-          {editEntry
+        <PrimaryBtn onClick={handleSave} disabled={!isValid || isSaving}>
+          {isSaving
+            ? 'Saving...'
+            : editEntry
             ? 'Save Changes'
             : type === 'in'
             ? 'Save Cash IN'

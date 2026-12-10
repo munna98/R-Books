@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Copy,
   FolderKanban,
+  Paperclip,
   Pencil,
   Phone,
   Plus,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
+import { hasEntryReceipt } from '@/lib/receipts';
 import { formatDDMMYYYY, inr } from '@/lib/store';
 import { sharePartyPdfToWhatsApp } from '@/lib/partyPdf';
 import { Badge, Button, Card, ConfirmDialog, EmptyState } from '@/components/ui';
@@ -46,9 +48,11 @@ function netColor(netVal: number, isOwner: boolean): string {
 export default function LoansView({
   openAdd,
   openEdit,
+  onViewReceipt,
 }: {
   openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
+  onViewReceipt?: (entry: Entry) => void;
 }) {
   const { categories, parties, deleteEntry, deleteCategory, deleteParty } = useKhata();
   const [selectedCatKey, setSelectedCatKey] = useState<string>('all');
@@ -535,6 +539,7 @@ export default function LoansView({
                     onDelEntry={handleDelEntry}
                     openAdd={openAdd}
                     openEdit={openEdit}
+                    onViewReceipt={onViewReceipt}
                     onEditAccount={() => openEditAccountSheet(party)}
                     onRequestDeleteAccount={() => setPartyToDelete(party)}
                   />
@@ -630,6 +635,7 @@ function PartyLedger({
   onDelEntry,
   openAdd,
   openEdit,
+  onViewReceipt,
   onEditAccount,
   onRequestDeleteAccount,
 }: {
@@ -639,6 +645,7 @@ function PartyLedger({
   onDelEntry: (id: number) => void;
   openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
+  onViewReceipt?: (entry: Entry) => void;
   onEditAccount: () => void;
   onRequestDeleteAccount: () => void;
 }) {
@@ -777,6 +784,18 @@ function PartyLedger({
                     {isIn ? '+' : '-'}
                     {inr(e.amount)}
                   </span>
+
+                  {hasEntryReceipt(e) && onViewReceipt && (
+                    <button
+                      type="button"
+                      onClick={() => onViewReceipt(e)}
+                      title="View attached receipt"
+                      aria-label="View attached receipt"
+                      className="p-1.5 rounded-md text-[var(--accent-foreground)] hover:bg-[var(--muted)]"
+                    >
+                      <Paperclip size={13} />
+                    </button>
+                  )}
 
                   <button
                     type="button"

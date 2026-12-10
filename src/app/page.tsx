@@ -11,6 +11,7 @@ import ReportsView from '@/components/views/ReportsView';
 import AddEntrySheet from '@/components/sheets/AddEntrySheet';
 import QuickGuideSheet from '@/components/QuickGuideSheet';
 import SyncStatusSheet from '@/components/SyncStatusSheet';
+import ReceiptViewerModal from '@/components/ReceiptViewerModal';
 import type { Entry, EntryType } from '@/lib/types';
 
 export type View = 'home' | 'loans' | 'statements' | 'reports';
@@ -59,6 +60,7 @@ export default function App() {
   const [sheetCategory, setSheetCategory] = useState<string>('');
   const [sheetParty, setSheetParty] = useState<string>('');
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
+  const [receiptEntry, setReceiptEntry] = useState<Entry | null>(null);
 
   useEffect(() => {
     try {
@@ -184,11 +186,23 @@ export default function App() {
           <HomeView
             openAdd={openAdd}
             openEdit={openEdit}
+            onViewReceipt={setReceiptEntry}
             onOpenGuide={() => setGuideOpen(true)}
           />
         )}
-        {view === 'loans' && <LoansView openAdd={openAdd} openEdit={openEdit} />}
-        {view === 'statements' && <StatementsView openEdit={openEdit} />}
+        {view === 'loans' && (
+          <LoansView
+            openAdd={openAdd}
+            openEdit={openEdit}
+            onViewReceipt={setReceiptEntry}
+          />
+        )}
+        {view === 'statements' && (
+          <StatementsView
+            openEdit={openEdit}
+            onViewReceipt={setReceiptEntry}
+          />
+        )}
         {view === 'reports' && <ReportsView />}
       </main>
 
@@ -214,6 +228,9 @@ export default function App() {
 
       {/* Supabase Sync Status & Diagnostics Sheet */}
       <SyncStatusSheet open={syncSheetOpen} onClose={() => setSyncSheetOpen(false)} />
+
+      {/* Receipt Image Lightbox Modal */}
+      <ReceiptViewerModal entry={receiptEntry} onClose={() => setReceiptEntry(null)} />
     </div>
   );
 }

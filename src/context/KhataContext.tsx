@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AppState, CategorySummary, Entry, PartySummary } from '@/lib/types';
@@ -20,9 +21,16 @@ import {
   saveState,
 } from '@/lib/store';
 import {
+  createReceiptLocalKey,
+  deleteLocalReceipt,
+  saveLocalReceipt,
+  validateReceiptImage,
+} from '@/lib/receipts';
+import {
   deleteCategoryFromDb,
   deleteEntryFromDb,
   deletePartyFromDb,
+  deleteReceiptImage,
   fetchCategoriesFromDb,
   fetchEntriesFromDb,
   fetchPartiesFromDb,
@@ -35,9 +43,15 @@ import {
   upsertCategoryInDb,
   upsertPartyInDb,
   updatePartyInDb,
+  uploadReceiptImage,
 } from '@/lib/supabase';
 
 export type BackendStatus = 'connecting' | 'connected' | 'error' | 'unconfigured';
+
+export interface EntryReceiptUpdateOptions {
+  receiptFile?: File | null;
+  removeReceipt?: boolean;
+}
 
 interface KhataCtx {
   isLoaded: boolean;
@@ -54,8 +68,15 @@ interface KhataCtx {
   totalOut: number;
   cashBalance: number;
   bankBalance: number;
-  addEntry: (entry: Omit<Entry, 'id' | 'runningBalance'>) => Promise<void>;
-  updateEntry: (id: number, entry: Partial<Omit<Entry, 'id' | 'runningBalance'>>) => Promise<void>;
+  addEntry: (
+    entry: Omit<Entry, 'id' | 'runningBalance'>,
+    receiptFile?: File | null
+  ) => Promise<void>;
+  updateEntry: (
+    id: number,
+    entry: Partial<Omit<Entry, 'id' | 'runningBalance'>>,
+    options?: EntryReceiptUpdateOptions
+  ) => Promise<void>;
   deleteEntry: (id: number) => Promise<void>;
   addCategory: (name: string) => Promise<void>;
   deleteCategory: (name: string) => Promise<void>;
@@ -82,6 +103,11 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
   const [backendError, setBackendError] = useState<string | null>(() =>
     isSupabaseConfigured ? null : getSupabaseConfigDiagnostic()
   );
+  const entriesRef = useRef<Entry[]>(state.entries);
+
+  useEffect(() => {
+    entriesRef.current = state.entries;
+  }, [state.entries]);
 
   const performSync = useCallback(async (isInitial = false): Promise<void> => {
     if (!isSupabaseConfigured || !supabase) {
@@ -102,12 +128,25 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         fetchEntriesFromDb(),
       ]);
 
+      const localById = new Map(entriesRef.current.map(e => [e.id, e]));
+      const mergedEntries = dbEntries.map(e => {
+        const local = localById.get(e.id);
+        if (!local?.receiptLocalKey) return e;
+        return {
+          ...e,
+          receiptLocalKey: local.receiptLocalKey,
+          receiptName: local.receiptName,
+          receiptMimeType: local.receiptMimeType,
+          receiptSize: local.receiptSize,
+        };
+      });
+
       const hasAnyDbData =
-        dbCategories.length > 0 || dbParties.length > 0 || dbEntries.length > 0;
+        dbCategories.length > 0 || dbParties.length > 0 || mergedEntries.length > 0;
 
       const nextState: AppState = hasAnyDbData
         ? {
-            entries: dbEntries,
+            entries: mergedEntries,
             categories: dbCategories,
             parties: dbParties,
           }
@@ -287,6 +326,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
               account?: string;
               date: string;
               note?: string | null;
+              receipt_path?: string | null;
             };
             const newEntry: Entry = {
               id: Number(row.id),
@@ -297,6 +337,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
               account: row.account || 'Cash',
               date: row.date,
               note: row.note || '',
+              receiptPath: row.receipt_path || undefined,
             };
             setState(s => {
               if (s.entries.some(e => e.id === newEntry.id)) return s;
@@ -315,6 +356,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
               account?: string;
               date: string;
               note?: string | null;
+              receipt_path?: string | null;
             };
             setState(s => ({
               ...s,
@@ -329,6 +371,10 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
                       account: row.account || 'Cash',
                       date: row.date,
                       note: row.note || '',
+                      receiptPath:
+                        row.receipt_path !== undefined
+                          ? row.receipt_path || undefined
+                          : e.receiptPath,
                     }
                   : e
               ),
@@ -461,14 +507,43 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
   }
 
   const addEntry = useCallback(
-    async (entry: Omit<Entry, 'id' | 'runningBalance'>) => {
+    async (
+      entry: Omit<Entry, 'id' | 'runningBalance'>,
+      receiptFile?: File | null
+    ) => {
       const cleanCategory = entry.category.trim() || DEFAULT_CATEGORY;
       const cleanParty = entry.party.trim();
       if (!cleanParty) return;
 
+      if (receiptFile) {
+        const validationError = validateReceiptImage(receiptFile);
+        if (validationError) throw new Error(validationError);
+      }
+
       const tempId = Date.now();
+      let localKey: string | undefined;
+      if (receiptFile) {
+        localKey = createReceiptLocalKey();
+        try {
+          await saveLocalReceipt(localKey, receiptFile);
+        } catch (err) {
+          console.error('Failed to save receipt locally:', err);
+          localKey = undefined;
+        }
+      }
+
+      const localReceiptFields: Partial<Entry> = receiptFile
+        ? {
+            ...(localKey ? { receiptLocalKey: localKey } : {}),
+            receiptName: receiptFile.name,
+            receiptMimeType: receiptFile.type,
+            receiptSize: receiptFile.size,
+          }
+        : {};
+
       const newEntry: Entry = {
         ...entry,
+        ...localReceiptFields,
         category: cleanCategory,
         party: cleanParty,
         id: tempId,
@@ -484,10 +559,31 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         try {
           await upsertPartyInDb(cleanCategory, cleanParty);
           const inserted = await insertEntryIntoDb(newEntry);
-          setState(s => ({
-            ...s,
-            entries: s.entries.map(e => (e.id === tempId ? inserted : e)),
-          }));
+          const insertedWithLocal: Entry = {
+            ...inserted,
+            ...localReceiptFields,
+          };
+
+          setState(s => {
+            const withoutRealDup = s.entries.filter(e => e.id !== inserted.id);
+            return {
+              ...s,
+              entries: withoutRealDup.map(e =>
+                e.id === tempId ? insertedWithLocal : e
+              ),
+            };
+          });
+
+          if (receiptFile) {
+            const uploadedPath = await uploadReceiptImage(inserted.id, receiptFile);
+            await updateEntryInDb(inserted.id, { receiptPath: uploadedPath });
+            setState(s => ({
+              ...s,
+              entries: s.entries.map(e =>
+                e.id === inserted.id ? { ...e, receiptPath: uploadedPath } : e
+              ),
+            }));
+          }
         } catch (err) {
           console.error('Failed to save entry to Supabase:', err);
         }
@@ -499,20 +595,63 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
   const updateEntry = useCallback(
     async (
       id: number,
-      updated: Partial<Omit<Entry, 'id' | 'runningBalance'>>
+      updated: Partial<Omit<Entry, 'id' | 'runningBalance'>>,
+      options?: EntryReceiptUpdateOptions
     ) => {
-      let resolvedCategory = updated.category?.trim() || '';
-      let resolvedParty = updated.party?.trim() || '';
+      const receiptFile = options?.receiptFile ?? null;
+      const removeReceipt = Boolean(options?.removeReceipt);
+
+      if (receiptFile) {
+        const validationError = validateReceiptImage(receiptFile);
+        if (validationError) throw new Error(validationError);
+      }
+
+      const existing = entriesRef.current.find(e => e.id === id);
+      const oldReceiptPath = existing?.receiptPath;
+      const oldLocalKey = existing?.receiptLocalKey;
+
+      let newLocalKey: string | undefined;
+      if (receiptFile) {
+        newLocalKey = createReceiptLocalKey();
+        try {
+          await saveLocalReceipt(newLocalKey, receiptFile);
+        } catch (err) {
+          console.error('Failed to save updated receipt locally:', err);
+          newLocalKey = undefined;
+        }
+      }
+
+      let resolvedCategory = updated.category?.trim() || existing?.category || '';
+      let resolvedParty = updated.party?.trim() || existing?.party || '';
+
+      const receiptStatePatch: Partial<Entry> = receiptFile
+        ? {
+            receiptPath: undefined,
+            receiptLocalKey: newLocalKey,
+            receiptName: receiptFile.name,
+            receiptMimeType: receiptFile.type,
+            receiptSize: receiptFile.size,
+          }
+        : removeReceipt
+        ? {
+            receiptPath: undefined,
+            receiptLocalKey: undefined,
+            receiptName: undefined,
+            receiptMimeType: undefined,
+            receiptSize: undefined,
+          }
+        : {};
 
       setState(s => {
-        const existing = s.entries.find(e => e.id === id);
-        if (!resolvedCategory && existing) resolvedCategory = existing.category;
-        if (!resolvedParty && existing) resolvedParty = existing.party;
+        const current = s.entries.find(e => e.id === id);
+        if (!resolvedCategory && current) resolvedCategory = current.category;
+        if (!resolvedParty && current) resolvedParty = current.party;
 
         const catToUse = resolvedCategory || DEFAULT_CATEGORY;
         const partyToUse = resolvedParty;
-        const patch = {
+        const patch: Partial<Entry> = {
           ...updated,
+          ...receiptStatePatch,
           ...(updated.category !== undefined ? { category: catToUse } : {}),
           ...(updated.party !== undefined ? { party: partyToUse } : {}),
         };
@@ -524,12 +663,36 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
+      if ((receiptFile || removeReceipt) && oldLocalKey) {
+        deleteLocalReceipt(oldLocalKey).catch(() => {});
+      }
+
       if (isSupabaseConfigured && supabase) {
         try {
           if (resolvedParty) {
             await upsertPartyInDb(resolvedCategory || DEFAULT_CATEGORY, resolvedParty);
           }
-          await updateEntryInDb(id, updated);
+
+          if (receiptFile) {
+            const uploadedPath = await uploadReceiptImage(id, receiptFile);
+            await updateEntryInDb(id, { ...updated, receiptPath: uploadedPath });
+            setState(s => ({
+              ...s,
+              entries: s.entries.map(e =>
+                e.id === id ? { ...e, receiptPath: uploadedPath } : e
+              ),
+            }));
+            if (oldReceiptPath && oldReceiptPath !== uploadedPath) {
+              deleteReceiptImage(oldReceiptPath).catch(() => {});
+            }
+          } else if (removeReceipt) {
+            await updateEntryInDb(id, { ...updated, receiptPath: '' });
+            if (oldReceiptPath) {
+              deleteReceiptImage(oldReceiptPath).catch(() => {});
+            }
+          } else {
+            await updateEntryInDb(id, updated);
+          }
         } catch (err) {
           console.error('Failed to update entry in Supabase:', err);
         }
@@ -539,14 +702,23 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
   );
 
   const deleteEntry = useCallback(async (id: number) => {
+    const existing = entriesRef.current.find(e => e.id === id);
+
     setState(s => ({
       ...s,
       entries: s.entries.filter(e => e.id !== id),
     }));
 
+    if (existing?.receiptLocalKey) {
+      deleteLocalReceipt(existing.receiptLocalKey).catch(() => {});
+    }
+
     if (isSupabaseConfigured && supabase) {
       try {
         await deleteEntryFromDb(id);
+        if (existing?.receiptPath) {
+          deleteReceiptImage(existing.receiptPath).catch(() => {});
+        }
       } catch (err) {
         console.error('Failed to delete entry in Supabase:', err);
       }
@@ -575,6 +747,9 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     const trimmed = name.trim();
     if (!trimmed) return;
     const k = trimmed.toLowerCase();
+    const removedEntries = entriesRef.current.filter(
+      e => e.category.trim().toLowerCase() === k
+    );
 
     setState(s => ({
       ...s,
@@ -583,9 +758,20 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
       entries: s.entries.filter(e => e.category.trim().toLowerCase() !== k),
     }));
 
+    removedEntries.forEach(e => {
+      if (e.receiptLocalKey) {
+        deleteLocalReceipt(e.receiptLocalKey).catch(() => {});
+      }
+    });
+
     if (isSupabaseConfigured && supabase) {
       try {
         await deleteCategoryFromDb(trimmed);
+        removedEntries.forEach(e => {
+          if (e.receiptPath) {
+            deleteReceiptImage(e.receiptPath).catch(() => {});
+          }
+        });
       } catch (err) {
         console.error('Failed to delete category from Supabase:', err);
       }

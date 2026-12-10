@@ -11,6 +11,7 @@ import {
   Download,
   FolderKanban,
   Landmark,
+  Paperclip,
   ReceiptText,
   RotateCcw,
   Share2,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
+import { hasEntryReceipt } from '@/lib/receipts';
 import { formatDDMMYYYY, inr, isoDate } from '@/lib/store';
 import { shareStatementImage } from '@/lib/statementImage';
 import { Badge, Button, Card, EmptyState, PrimaryBtn, Sheet } from '@/components/ui';
@@ -31,8 +33,10 @@ type TypeFilter = 'all' | 'in' | 'out';
 
 export default function StatementsView({
   openEdit,
+  onViewReceipt,
 }: {
   openEdit: (entry: Entry) => void;
+  onViewReceipt?: (entry: Entry) => void;
 }) {
   const { entries, allCategoryNames, parties } = useKhata();
 
@@ -519,56 +523,73 @@ export default function StatementsView({
           {[...periodEntries].reverse().map((e, idx) => {
             const isIn = e.type === 'in';
             const isLast = idx === periodEntries.length - 1;
+            const hasReceipt = hasEntryReceipt(e);
 
             return (
-              <button
+              <div
                 key={e.id}
-                type="button"
-                onClick={() => openEdit(e)}
-                className={`w-full text-left flex items-center gap-3 px-3.5 py-3 hover:bg-[var(--muted)]/50 transition-colors ${
+                className={`flex items-center hover:bg-[var(--muted)]/50 transition-colors ${
                   isLast ? '' : 'border-b border-[var(--border)]'
                 }`}
               >
-                <div
-                  className={`w-8 h-8 rounded-lg grid place-items-center shrink-0 ${
-                    isIn
-                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
-                      : 'bg-[var(--rose-soft)] text-[var(--rose)]'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => openEdit(e)}
+                  className="flex-1 min-w-0 text-left flex items-center gap-3 px-3.5 py-3"
                 >
-                  {isIn ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-semibold text-sm text-[var(--foreground)] truncate">
-                      {e.party}
-                    </span>
-                    {e.category && <Badge variant="accent">{e.category}</Badge>}
-                    <Badge variant="outline">{e.account}</Badge>
-                  </div>
-                  <div className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">
-                    {formatDDMMYYYY(e.date)}
-                    {e.note ? ` · ${e.note}` : ''}
-                  </div>
-                </div>
-
-                <div className="text-right shrink-0 ml-2">
                   <div
-                    className="num font-bold text-sm"
-                    style={{ color: isIn ? 'var(--emerald)' : 'var(--rose)' }}
+                    className={`w-8 h-8 rounded-lg grid place-items-center shrink-0 ${
+                      isIn
+                        ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                        : 'bg-[var(--rose-soft)] text-[var(--rose)]'
+                    }`}
                   >
-                    {isIn ? '+' : '-'}
-                    {inr(e.amount)}
+                    {isIn ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
                   </div>
-                  {e.runningBalance !== undefined && (
-                    <div className="num text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                      Bal {e.runningBalance < 0 ? '-' : ''}
-                      {inr(e.runningBalance)}
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                        {e.party}
+                      </span>
+                      {e.category && <Badge variant="accent">{e.category}</Badge>}
+                      <Badge variant="outline">{e.account}</Badge>
                     </div>
-                  )}
-                </div>
-              </button>
+                    <div className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">
+                      {formatDDMMYYYY(e.date)}
+                      {e.note ? ` · ${e.note}` : ''}
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0 ml-2">
+                    <div
+                      className="num font-bold text-sm"
+                      style={{ color: isIn ? 'var(--emerald)' : 'var(--rose)' }}
+                    >
+                      {isIn ? '+' : '-'}
+                      {inr(e.amount)}
+                    </div>
+                    {e.runningBalance !== undefined && (
+                      <div className="num text-[11px] text-[var(--muted-foreground)] mt-0.5">
+                        Bal {e.runningBalance < 0 ? '-' : ''}
+                        {inr(e.runningBalance)}
+                      </div>
+                    )}
+                  </div>
+                </button>
+
+                {hasReceipt && onViewReceipt && (
+                  <button
+                    type="button"
+                    onClick={() => onViewReceipt(e)}
+                    title="View attached receipt"
+                    aria-label="View attached receipt"
+                    className="mr-3 p-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors shrink-0"
+                  >
+                    <Paperclip size={14} />
+                  </button>
+                )}
+              </div>
             );
           })}
         </Card>
