@@ -3,10 +3,15 @@ import type { Entry } from './types';
 
 export interface StatementImageParams {
   periodLabel: string;
-  categoryFilter: string;
+  categoriesFilter: string[];
   partyFilter: string;
   accountFilter: string;
   typeFilter: string;
+  receiptFilter?: 'all' | 'with' | 'without';
+  searchQuery?: string;
+  minAmount?: string;
+  maxAmount?: string;
+  hasLedgerBalance?: boolean;
   openingBalance: number;
   totalIn: number;
   totalOut: number;
@@ -53,10 +58,15 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
 export function generateStatementCanvas(params: StatementImageParams): HTMLCanvasElement {
   const {
     periodLabel,
-    categoryFilter,
+    categoriesFilter,
     partyFilter,
     accountFilter,
     typeFilter,
+    receiptFilter = 'all',
+    searchQuery = '',
+    minAmount = '',
+    maxAmount = '',
+    hasLedgerBalance = true,
     openingBalance,
     totalIn,
     totalOut,
@@ -153,10 +163,24 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   ctx.fillText(periodLabel, padding + 60, curY + 22);
 
   const filtersArr: string[] = [];
-  if (categoryFilter !== 'all') filtersArr.push(`Category: ${categoryFilter}`);
+  if (categoriesFilter.length > 0) {
+    filtersArr.push(
+      categoriesFilter.length === 1
+        ? `Category: ${categoriesFilter[0]}`
+        : `Categories: ${categoriesFilter.join(', ')}`
+    );
+  }
   if (partyFilter !== 'all') filtersArr.push(`Account: ${partyFilter}`);
   if (accountFilter !== 'all') filtersArr.push(`Mode: ${accountFilter}`);
   if (typeFilter !== 'all') filtersArr.push(`Type: ${typeFilter.toUpperCase()}`);
+  if (receiptFilter === 'with') filtersArr.push('Receipts: Attached');
+  if (receiptFilter === 'without') filtersArr.push('Receipts: Missing');
+  if (minAmount.trim() || maxAmount.trim()) {
+    const minTxt = minAmount.trim() ? `₹${minAmount.trim()}` : '₹0';
+    const maxTxt = maxAmount.trim() ? `₹${maxAmount.trim()}` : 'Any';
+    filtersArr.push(`Amount: ${minTxt}–${maxTxt}`);
+  }
+  if (searchQuery.trim()) filtersArr.push(`Search: "${searchQuery.trim()}"`);
   const filterDesc =
     filtersArr.length > 0
       ? filtersArr.join('  •  ')
@@ -170,40 +194,62 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
 
   // --- SUMMARY STATS CARDS ---
   const cardGap = 8;
-  const numCards = 4;
-  const cardWidth = (contentWidth - cardGap * (numCards - 1)) / numCards;
+  const stats = hasLedgerBalance
+    ? [
+        {
+          label: 'OPENING',
+          value: (openingBalance < 0 ? '-' : '') + inr(openingBalance),
+          color: '#475569',
+          bg: '#F8FAFC',
+          border: '#E2E8F0',
+        },
+        {
+          label: 'CASH IN (+)',
+          value: inr(totalIn),
+          color: '#16A34A',
+          bg: '#F0FDF4',
+          border: '#BBF7D0',
+        },
+        {
+          label: 'CASH OUT (-)',
+          value: inr(totalOut),
+          color: '#DC2626',
+          bg: '#FEF2F2',
+          border: '#FECACA',
+        },
+        {
+          label: 'CLOSING',
+          value: (closingBalance < 0 ? '-' : '') + inr(closingBalance),
+          color: '#1E3A8A',
+          bg: '#EFF6FF',
+          border: '#BFDBFE',
+        },
+      ]
+    : [
+        {
+          label: 'CASH IN (+)',
+          value: inr(totalIn),
+          color: '#16A34A',
+          bg: '#F0FDF4',
+          border: '#BBF7D0',
+        },
+        {
+          label: 'CASH OUT (-)',
+          value: inr(totalOut),
+          color: '#DC2626',
+          bg: '#FEF2F2',
+          border: '#FECACA',
+        },
+        {
+          label: 'FILTERED NET',
+          value: (netPeriod < 0 ? '-' : '+') + inr(netPeriod),
+          color: netPeriod >= 0 ? '#15803D' : '#B91C1C',
+          bg: netPeriod >= 0 ? '#F0FDF4' : '#FEF2F2',
+          border: netPeriod >= 0 ? '#BBF7D0' : '#FECACA',
+        },
+      ];
+  const cardWidth = (contentWidth - cardGap * (stats.length - 1)) / stats.length;
   const cardHeight = 74;
-
-  const stats = [
-    {
-      label: 'OPENING',
-      value: (openingBalance < 0 ? '-' : '') + inr(openingBalance),
-      color: '#475569',
-      bg: '#F8FAFC',
-      border: '#E2E8F0',
-    },
-    {
-      label: 'CASH IN (+)',
-      value: inr(totalIn),
-      color: '#16A34A',
-      bg: '#F0FDF4',
-      border: '#BBF7D0',
-    },
-    {
-      label: 'CASH OUT (-)',
-      value: inr(totalOut),
-      color: '#DC2626',
-      bg: '#FEF2F2',
-      border: '#FECACA',
-    },
-    {
-      label: 'CLOSING',
-      value: (closingBalance < 0 ? '-' : '') + inr(closingBalance),
-      color: '#1E3A8A',
-      bg: '#EFF6FF',
-      border: '#BFDBFE',
-    },
-  ];
 
   stats.forEach((st, idx) => {
     const cardX = padding + idx * (cardWidth + cardGap);

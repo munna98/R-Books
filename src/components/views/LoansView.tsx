@@ -7,6 +7,7 @@ import {
   CheckCheck,
   ChevronDown,
   Copy,
+  FileText,
   FolderKanban,
   Paperclip,
   Pencil,
@@ -49,10 +50,12 @@ export default function LoansView({
   openAdd,
   openEdit,
   onViewReceipt,
+  onOpenStatement,
 }: {
   openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
   onViewReceipt?: (entry: Entry) => void;
+  onOpenStatement?: (category?: string, party?: string) => void;
 }) {
   const { categories, parties, deleteEntry, deleteCategory, deleteParty } = useKhata();
   const [selectedCatKey, setSelectedCatKey] = useState<string>('all');
@@ -322,6 +325,18 @@ export default function LoansView({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenStatement && (
+                <button
+                  type="button"
+                  onClick={() => onOpenStatement(activeCategory.name)}
+                  title={`View statement for ${activeCategory.name}`}
+                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+                >
+                  <FileText size={12} />
+                  <span>Statement</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => copyCategorySummary(activeCategory)}
@@ -541,6 +556,11 @@ export default function LoansView({
                     openEdit={openEdit}
                     onViewReceipt={onViewReceipt}
                     onEditAccount={() => openEditAccountSheet(party)}
+                    onOpenStatement={
+                      onOpenStatement
+                        ? () => onOpenStatement(party.category, party.name)
+                        : undefined
+                    }
                     onRequestDeleteAccount={() => setPartyToDelete(party)}
                   />
                 )}
@@ -637,6 +657,7 @@ function PartyLedger({
   openEdit,
   onViewReceipt,
   onEditAccount,
+  onOpenStatement,
   onRequestDeleteAccount,
 }: {
   party: PartySummary;
@@ -647,6 +668,7 @@ function PartyLedger({
   openEdit: (entry: Entry) => void;
   onViewReceipt?: (entry: Entry) => void;
   onEditAccount: () => void;
+  onOpenStatement?: () => void;
   onRequestDeleteAccount: () => void;
 }) {
   const [sharingPdf, setSharingPdf] = useState(false);
@@ -676,6 +698,18 @@ function PartyLedger({
         </span>
 
         <div className="flex items-center gap-1.5">
+          {onOpenStatement && (
+            <button
+              type="button"
+              onClick={onOpenStatement}
+              title={`View statement for ${party.name}`}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors"
+            >
+              <FileText size={11} />
+              <span>Statement</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onEditAccount}

@@ -13,6 +13,12 @@ import QuickGuideSheet from '@/components/QuickGuideSheet';
 import SyncStatusSheet from '@/components/SyncStatusSheet';
 import ReceiptViewerModal from '@/components/ReceiptViewerModal';
 import type { Entry, EntryType } from '@/lib/types';
+import {
+  createDefaultStatementFilters,
+  loadSavedStatementFilters,
+  saveStatementFilters,
+  type StatementFilterState,
+} from '@/lib/statementFilters';
 
 export type View = 'home' | 'loans' | 'statements' | 'reports';
 
@@ -61,6 +67,19 @@ export default function App() {
   const [sheetParty, setSheetParty] = useState<string>('');
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
   const [receiptEntry, setReceiptEntry] = useState<Entry | null>(null);
+  const [statementFilters, setStatementFilters] = useState<StatementFilterState>(() =>
+    loadSavedStatementFilters()
+  );
+
+  useEffect(() => {
+    saveStatementFilters(statementFilters);
+  }, [statementFilters]);
+
+  const openStatement = (overrides?: Partial<StatementFilterState>) => {
+    const base = createDefaultStatementFilters();
+    setStatementFilters({ ...base, ...overrides });
+    setView('statements');
+  };
 
   useEffect(() => {
     try {
@@ -195,10 +214,20 @@ export default function App() {
             openAdd={openAdd}
             openEdit={openEdit}
             onViewReceipt={setReceiptEntry}
+            onOpenStatement={(category, party) =>
+              openStatement({
+                preset: 'all',
+                categories: category ? [category] : [],
+                party: party || 'all',
+                partyCategory: party && category ? category : '',
+              })
+            }
           />
         )}
         {view === 'statements' && (
           <StatementsView
+            filters={statementFilters}
+            onChangeFilters={setStatementFilters}
             openEdit={openEdit}
             onViewReceipt={setReceiptEntry}
           />

@@ -72,7 +72,7 @@ export default function PartyCombobox({
               const match = scopedParties.find(p => p.key === trimmed.toLowerCase());
               if (match) {
                 onChange(match.name, match.category);
-              } else {
+              } else if (allowCreate) {
                 onChange(trimmed, selectedCategory || undefined);
               }
             }
