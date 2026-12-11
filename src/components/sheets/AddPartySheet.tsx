@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { FolderKanban, Phone, Plus, User } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ContactRound, FolderKanban, Phone, Plus, User } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { PrimaryBtn, Sheet } from '@/components/ui';
 import {
@@ -10,6 +10,12 @@ import {
   isoDate,
   sanitizeAmountInput,
 } from '@/lib/store';
+
+import {
+  pickNativePhoneContact,
+  readVCardContact,
+  supportsNativeContactPicker,
+} from '@/lib/contactPicker';
 
 import type { PartySummary } from '@/lib/types';
 
@@ -99,13 +105,55 @@ function AddPartySheetForm({
   const [openingBalance, setOpeningBalance] = useState('');
   const [balanceType, setBalanceType] = useState<'owe_you' | 'you_owe'>('owe_you');
   const [errorMsg, setErrorMsg] = useState('');
+  const [contactError, setContactError] = useState('');
   const [saving, setSaving] = useState(false);
+  const contactFileRef = useRef<HTMLInputElement>(null);
 
   const isPartyMode = mode === 'party';
   const isEditing = Boolean(editParty);
   const resolvedCategoryName = creatingInlineCat
     ? inlineCatName.trim()
     : selectedCategory.trim();
+
+  function applyPickedContact(contact: { name: string; phone: string }) {
+    // Preserve an existing ledger account's name; only fill its phone number.
+    if (!isEditing && contact.name) setName(contact.name);
+    if (contact.phone) setPhone(contact.phone);
+    setContactError(
+      contact.phone ? '' : 'No phone number was found. You can enter it manually.'
+    );
+  }
+
+  async function handlePickContact() {
+    setContactError('');
+    if (!supportsNativeContactPicker()) {
+      contactFileRef.current?.click();
+      return;
+    }
+
+    try {
+      const contact = await pickNativePhoneContact();
+      if (contact) applyPickedContact(contact);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      // Fall back to selecting a single exported vCard if native picking fails.
+      contactFileRef.current?.click();
+    }
+  }
+
+  async function handleVCardChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    try {
+      applyPickedContact(await readVCardContact(file));
+    } catch (error) {
+      setContactError(
+        error instanceof Error ? error.message : 'Could not read this contact file.'
+      );
+    }
+  }
 
   async function handleSave() {
     if (saving) return;
@@ -316,7 +364,32 @@ function AddPartySheetForm({
                 placeholder="e.g. +91 98765 43210"
                 className="flex-1 py-2.5 border-0 bg-transparent outline-none text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
               />
+              <button
+                type="button"
+                onClick={handlePickContact}
+                aria-label="Choose a contact from your phone"
+                title="Choose from phone contacts"
+                className="ml-2 shrink-0 h-9 w-9 rounded-lg grid place-items-center text-[var(--primary)] hover:bg-[var(--muted)] focus-ring"
+              >
+                <ContactRound size={18} />
+              </button>
+              <input
+                ref={contactFileRef}
+                type="file"
+                accept=".vcf,text/vcard,text/x-vcard"
+                onChange={handleVCardChange}
+                className="hidden"
+                aria-label="Choose a vCard contact file"
+              />
             </div>
+            {contactError && (
+              <div className="text-xs text-[var(--rose)] mt-1">{contactError}</div>
+            )}
+            {!supportsNativeContactPicker() && (
+              <div className="text-[11px] text-[var(--muted-foreground)] mt-1">
+                iPhone: share one contact as a vCard (.vcf), save it to Files, then select it here.
+              </div>
+            )}
           </div>
 
           {!isEditing && (
