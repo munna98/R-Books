@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpDown,
@@ -13,13 +13,13 @@ import {
   ChevronRight,
   Download,
   FolderKanban,
+  IndianRupee,
   Landmark,
   Paperclip,
   ReceiptText,
   RotateCcw,
   Search,
   Share2,
-  SlidersHorizontal,
   User,
   X,
 } from 'lucide-react';
@@ -42,10 +42,18 @@ import {
   type TypeFilter,
 } from '@/lib/statementFilters';
 import { Badge, Button, Card, EmptyState, PrimaryBtn, Sheet } from '@/components/ui';
-import PartyCombobox from '@/components/PartyCombobox';
 import type { Entry } from '@/lib/types';
 
-type SheetSection = 'date' | 'category' | 'account' | 'filters';
+type ActiveFilterPicker =
+  | 'date'
+  | 'category'
+  | 'account'
+  | 'mode'
+  | 'type'
+  | 'receipt'
+  | 'amount'
+  | 'sort'
+  | null;
 
 const SORT_LABELS: Record<StatementSort, string> = {
   date_desc: 'Newest',
@@ -53,8 +61,6 @@ const SORT_LABELS: Record<StatementSort, string> = {
   amount_desc: 'High ₹',
   amount_asc: 'Low ₹',
 };
-
-const SORT_CYCLE: StatementSort[] = ['date_desc', 'date_asc', 'amount_desc', 'amount_asc'];
 
 export default function StatementsView({
   filters: controlledFilters,
@@ -69,7 +75,7 @@ export default function StatementsView({
   openEdit: (entry: Entry) => void;
   onViewReceipt?: (entry: Entry) => void;
 }) {
-  const { entries, allCategoryNames, parties } = useKhata();
+  const { entries, categories, allCategoryNames, parties } = useKhata();
   const [today] = useState(() => isoDate());
   const currentMonth = today.slice(0, 7);
 
@@ -79,27 +85,10 @@ export default function StatementsView({
   const filters = controlledFilters ?? localFilters;
   const setFilters = onChangeFilters ?? setLocalFilters;
 
-  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [activePicker, setActivePicker] = useState<ActiveFilterPicker>(null);
+  const [accountSearch, setAccountSearch] = useState('');
   const [isSharing, setIsSharing] = useState(false);
   const [shareSuccess, setShareSuccess] = useState<string | null>(null);
-
-  const dateSectionRef = useRef<HTMLDivElement>(null);
-  const categorySectionRef = useRef<HTMLDivElement>(null);
-  const accountSectionRef = useRef<HTMLDivElement>(null);
-
-  function openSheetAt(section: SheetSection = 'filters') {
-    setFilterSheetOpen(true);
-    if (section === 'filters') return;
-    requestAnimationFrame(() => {
-      const target =
-        section === 'date'
-          ? dateSectionRef.current
-          : section === 'category'
-          ? categorySectionRef.current
-          : accountSectionRef.current;
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  }
 
   function updateFilters(patch: Partial<StatementFilterState>) {
     setFilters(prev => ({ ...prev, ...patch }));
@@ -112,6 +101,9 @@ export default function StatementsView({
       updateFilters({ preset: 'last_month', selectedMonth: shiftYearMonth(currentMonth, -1) });
     } else {
       updateFilters({ preset: nextPreset });
+    }
+    if (nextPreset !== 'custom') {
+      setActivePicker(null);
     }
   }
 
@@ -170,30 +162,43 @@ export default function StatementsView({
     });
   }
 
-  function handlePartyFilterChange(nextParty: string, resolvedCategory?: string) {
+  function handleSelectAccount(nextParty: string, resolvedCategory?: string) {
     const clean = nextParty.trim();
-    if (!clean) {
+    if (!clean || clean === 'all') {
       updateFilters({ party: 'all', partyCategory: '' });
-      return;
+    } else {
+      updateFilters({
+        party: clean,
+        partyCategory: resolvedCategory || '',
+      });
     }
-    setFilters(prev => ({
-      ...prev,
-      party: clean,
-      partyCategory: resolvedCategory || prev.partyCategory || '',
-      categories:
-        prev.categories.length === 0 && resolvedCategory ? [resolvedCategory] : prev.categories,
-    }));
+    setAccountSearch('');
+    setActivePicker(null);
   }
 
   function handleResetFilters() {
     setFilters(createDefaultStatementFilters(today));
+    setAccountSearch('');
   }
 
-  const scopedPartiesForCombobox = useMemo(() => {
-    if (filters.categories.length === 0) return parties;
-    const allowed = new Set(filters.categories.map(c => c.trim().toLowerCase()));
-    return parties.filter(p => allowed.has(p.categoryKey));
-  }, [parties, filters.categories]);
+  const scopedAccounts = useMemo(() => {
+    const base =
+      filters.categories.length === 0
+        ? parties
+        : parties.filter(p =>
+            filters.categories.some(c => c.trim().toLowerCase() === p.categoryKey)
+          );
+    const q = accountSearch.trim().toLowerCase();
+    const matched = q
+      ? base.filter(
+          p =>
+            p.name.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q) ||
+            (p.phone && p.phone.includes(q))
+        )
+      : base;
+    return [...matched].sort((a, b) => a.name.localeCompare(b.name));
+  }, [parties, filters.categories, accountSearch]);
 
   const activeFilterCount = useMemo(() => countActiveStatementFilters(filters), [filters]);
   const presetLabel = useMemo(() => formatStatementPresetLabel(filters, today), [filters, today]);
@@ -320,7 +325,7 @@ export default function StatementsView({
             Statements
           </h1>
           <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
-            Filter &amp; export passbook records
+            Tap any filter pill below to narrow down records
           </p>
         </div>
 
@@ -383,26 +388,8 @@ export default function StatementsView({
         )}
       </div>
 
-      {/* Quick Filter Pills */}
+      {/* Individual Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-        <button
-          type="button"
-          onClick={() => openSheetAt('filters')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border shrink-0 transition-colors ${
-            activeFilterCount > 0
-              ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-          }`}
-        >
-          <SlidersHorizontal size={12} />
-          <span>Filters</span>
-          {activeFilterCount > 0 && (
-            <span className="w-4 h-4 rounded-full bg-[var(--primary-foreground)] text-[var(--primary)] text-[10px] font-bold grid place-items-center">
-              {activeFilterCount}
-            </span>
-          )}
-        </button>
-
         {/* Date pill with inline Month Stepper when in month view */}
         <div
           className={`inline-flex items-center rounded-full text-xs font-medium border shrink-0 transition-colors ${
@@ -423,7 +410,7 @@ export default function StatementsView({
           )}
           <button
             type="button"
-            onClick={() => openSheetAt('date')}
+            onClick={() => setActivePicker('date')}
             className={`inline-flex items-center gap-1.5 py-1.5 ${
               isMonthSteppable ? 'px-1' : 'px-3'
             }`}
@@ -446,7 +433,7 @@ export default function StatementsView({
 
         {/* Category Pill */}
         <div
-          onClick={() => openSheetAt('category')}
+          onClick={() => setActivePicker('category')}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
             filters.categories.length > 0
               ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
@@ -474,7 +461,10 @@ export default function StatementsView({
 
         {/* Account (Party) Pill */}
         <div
-          onClick={() => openSheetAt('account')}
+          onClick={() => {
+            setAccountSearch('');
+            setActivePicker('account');
+          }}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
             filters.party !== 'all'
               ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
@@ -500,18 +490,9 @@ export default function StatementsView({
           )}
         </div>
 
-        {/* Payment Mode Quick Toggle Pill */}
+        {/* Payment Mode Pill */}
         <div
-          onClick={() =>
-            updateFilters({
-              account:
-                filters.account === 'all'
-                  ? 'Cash'
-                  : filters.account === 'Cash'
-                  ? 'Bank'
-                  : 'all',
-            })
-          }
+          onClick={() => setActivePicker('mode')}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
             filters.account !== 'all'
               ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
@@ -521,7 +502,7 @@ export default function StatementsView({
           {filters.account === 'Cash' && <Banknote size={12} />}
           {filters.account === 'Bank' && <Landmark size={12} />}
           <span>{filters.account === 'all' ? 'All Modes' : filters.account}</span>
-          {filters.account !== 'all' && (
+          {filters.account !== 'all' ? (
             <button
               type="button"
               onClick={e => {
@@ -533,17 +514,14 @@ export default function StatementsView({
             >
               <X size={12} />
             </button>
+          ) : (
+            <ChevronDown size={12} className="opacity-60" />
           )}
         </div>
 
-        {/* Type Quick Toggle Pill */}
+        {/* Type Pill */}
         <div
-          onClick={() =>
-            updateFilters({
-              type:
-                filters.type === 'all' ? 'in' : filters.type === 'in' ? 'out' : 'all',
-            })
-          }
+          onClick={() => setActivePicker('type')}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
             filters.type === 'in'
               ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border-[var(--emerald-border)]'
@@ -559,7 +537,7 @@ export default function StatementsView({
               ? 'Cash IN'
               : 'Cash OUT'}
           </span>
-          {filters.type !== 'all' && (
+          {filters.type !== 'all' ? (
             <button
               type="button"
               onClick={e => {
@@ -571,21 +549,14 @@ export default function StatementsView({
             >
               <X size={12} />
             </button>
+          ) : (
+            <ChevronDown size={12} className="opacity-60" />
           )}
         </div>
 
-        {/* Receipt Quick Toggle Pill */}
+        {/* Receipt Pill */}
         <div
-          onClick={() =>
-            updateFilters({
-              receipt:
-                filters.receipt === 'all'
-                  ? 'with'
-                  : filters.receipt === 'with'
-                  ? 'without'
-                  : 'all',
-            })
-          }
+          onClick={() => setActivePicker('receipt')}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
             filters.receipt !== 'all'
               ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
@@ -600,7 +571,7 @@ export default function StatementsView({
               ? 'With Receipt'
               : 'No Receipt'}
           </span>
-          {filters.receipt !== 'all' && (
+          {filters.receipt !== 'all' ? (
             <button
               type="button"
               onClick={e => {
@@ -612,20 +583,29 @@ export default function StatementsView({
             >
               <X size={12} />
             </button>
+          ) : (
+            <ChevronDown size={12} className="opacity-60" />
           )}
         </div>
 
-        {/* Active Amount Range Chip */}
-        {hasAmountFilter && (
-          <div
-            onClick={() => openSheetAt('filters')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30"
-          >
-            <span>
-              {filters.minAmount ? `≥₹${filters.minAmount}` : '₹0'}
-              {' – '}
-              {filters.maxAmount ? `≤₹${filters.maxAmount}` : 'Any'}
-            </span>
+        {/* Amount Range Pill */}
+        <div
+          onClick={() => setActivePicker('amount')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
+            hasAmountFilter
+              ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
+              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+          }`}
+        >
+          <IndianRupee size={11} />
+          <span>
+            {hasAmountFilter
+              ? `${filters.minAmount ? `≥₹${filters.minAmount}` : '₹0'} – ${
+                  filters.maxAmount ? `≤₹${filters.maxAmount}` : 'Any'
+                }`
+              : 'Amount'}
+          </span>
+          {hasAmountFilter ? (
             <button
               type="button"
               onClick={e => {
@@ -637,8 +617,10 @@ export default function StatementsView({
             >
               <X size={12} />
             </button>
-          </div>
-        )}
+          ) : (
+            <ChevronDown size={12} className="opacity-60" />
+          )}
+        </div>
 
         {(activeFilterCount > 0 || filters.sortBy !== 'date_desc') && (
           <button
@@ -731,11 +713,7 @@ export default function StatementsView({
 
         <button
           type="button"
-          onClick={() => {
-            const idx = SORT_CYCLE.indexOf(filters.sortBy);
-            const next = SORT_CYCLE[(idx + 1) % SORT_CYCLE.length];
-            updateFilters({ sortBy: next });
-          }}
+          onClick={() => setActivePicker('sort')}
           title="Change sort order"
           className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
         >
@@ -840,68 +818,52 @@ export default function StatementsView({
         </Card>
       )}
 
-      {/* Filter Bottom Sheet */}
+      {/* 1. Individual Date Range Picker */}
       <Sheet
-        open={filterSheetOpen}
-        onClose={() => setFilterSheetOpen(false)}
-        title="Statement Filters"
-        description="Narrow down entries by date, category, account, receipt, or amount"
+        open={activePicker === 'date'}
+        onClose={() => setActivePicker(null)}
+        title="Date Range"
+        description="Choose a time period for your statement"
       >
-        {(activeFilterCount > 0 || filters.sortBy !== 'date_desc') && (
-          <div className="flex justify-end mb-3">
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rose)] hover:underline"
-            >
-              <RotateCcw size={12} />
-              <span>Reset all filters</span>
-            </button>
-          </div>
-        )}
+        <div className="grid grid-cols-2 gap-2 mb-3">
+          {(
+            [
+              { v: 'today', label: 'Today' },
+              { v: 'last_7', label: 'Last 7 Days' },
+              { v: 'last_30', label: 'Last 30 Days' },
+              { v: 'this_month', label: 'This Month' },
+              { v: 'last_month', label: 'Last Month' },
+              { v: 'this_quarter', label: 'This Quarter' },
+              { v: 'fy', label: getFinancialYearLabel(today) },
+              { v: 'this_year', label: `Year ${today.slice(0, 4)}` },
+              { v: 'all', label: 'All Time' },
+              { v: 'custom', label: 'Custom Range' },
+            ] as { v: DatePreset; label: string }[]
+          ).map(opt => {
+            const active = filters.preset === opt.v;
+            return (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => handlePresetChange(opt.v)}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
+                  active
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {active && <Check size={14} strokeWidth={2.5} />}
+              </button>
+            );
+          })}
+        </div>
 
-        {/* 1. Date Range */}
-        <div ref={dateSectionRef} className="mb-4">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
-            Date Range
-          </div>
-          <div className="grid grid-cols-3 gap-1.5 mb-2">
-            {(
-              [
-                { v: 'today', label: 'Today' },
-                { v: 'last_7', label: 'Last 7 Days' },
-                { v: 'last_30', label: 'Last 30 Days' },
-                { v: 'this_month', label: 'This Month' },
-                { v: 'last_month', label: 'Last Month' },
-                { v: 'this_quarter', label: 'This Quarter' },
-                { v: 'fy', label: getFinancialYearLabel(today) },
-                { v: 'this_year', label: `Year ${today.slice(0, 4)}` },
-                { v: 'all', label: 'All Time' },
-                { v: 'custom', label: 'Custom' },
-              ] as { v: DatePreset; label: string }[]
-            ).map(opt => {
-              const active = filters.preset === opt.v;
-              return (
-                <button
-                  key={opt.v}
-                  type="button"
-                  onClick={() => handlePresetChange(opt.v)}
-                  className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
-                    active
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {filters.preset === 'custom' && (
-            <div className="mt-2 bg-[var(--background)] p-3 rounded-xl border border-[var(--border)] space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <div>
+        {filters.preset === 'custom' && (
+          <div className="space-y-3 pt-1">
+            <div className="bg-[var(--background)] p-3 rounded-xl border border-[var(--border)] space-y-2">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="min-w-0">
                   <div className="text-[11px] font-medium text-[var(--muted-foreground)] mb-1">
                     From
                   </div>
@@ -909,10 +871,10 @@ export default function StatementsView({
                     type="date"
                     value={filters.customStart}
                     onChange={e => updateFilters({ customStart: e.target.value })}
-                    className="w-full bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+                    className="w-full min-w-0 bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-[11px] font-medium text-[var(--muted-foreground)] mb-1">
                     To
                   </div>
@@ -920,7 +882,7 @@ export default function StatementsView({
                     type="date"
                     value={filters.customEnd}
                     onChange={e => updateFilters({ customEnd: e.target.value })}
-                    className="w-full bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+                    className="w-full min-w-0 bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
                   />
                 </div>
               </div>
@@ -930,263 +892,408 @@ export default function StatementsView({
                 </div>
               )}
             </div>
-          )}
-        </div>
-
-        {/* 2. Category (Multi-select) */}
-        <div ref={categorySectionRef} className="mb-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-              Categories {filters.categories.length > 0 ? `(${filters.categories.length})` : ''}
-            </span>
-            {filters.categories.length > 0 && (
-              <button
-                type="button"
-                onClick={() => handleToggleCategory('all')}
-                className="text-xs font-semibold text-[var(--accent-foreground)] hover:underline"
-              >
-                Show All
-              </button>
-            )}
+            <PrimaryBtn onClick={() => setActivePicker(null)}>
+              Apply Date Range
+            </PrimaryBtn>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+        )}
+      </Sheet>
+
+      {/* 2. Individual Category Picker (Supports multi-select) */}
+      <Sheet
+        open={activePicker === 'category'}
+        onClose={() => setActivePicker(null)}
+        title="Filter by Category"
+        description="Select one or more categories"
+      >
+        <div className="space-y-3">
+          <div className="space-y-1.5 max-h-72 overflow-y-auto">
             <button
               type="button"
-              onClick={() => handleToggleCategory('all')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+              onClick={() => {
+                handleToggleCategory('all');
+                setActivePicker(null);
+              }}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
                 filters.categories.length === 0
                   ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
                   : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
               }`}
             >
-              All Categories
+              <span>All Categories</span>
+              {filters.categories.length === 0 && <Check size={15} strokeWidth={2.5} />}
             </button>
+
             {allCategoryNames.map(c => {
               const isActive = filters.categories.some(
                 sel => sel.trim().toLowerCase() === c.trim().toLowerCase()
+              );
+              const catSummary = categories.find(
+                item => item.key === c.trim().toLowerCase()
               );
               return (
                 <button
                   key={c}
                   type="button"
                   onClick={() => handleToggleCategory(c)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm transition-colors ${
                     isActive
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold'
+                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)] font-medium'
                   }`}
                 >
-                  {c}
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="truncate">{c}</span>
+                    {catSummary && (
+                      <span
+                        className={`text-[11px] ${
+                          isActive ? 'opacity-80' : 'text-[var(--muted-foreground)]'
+                        }`}
+                      >
+                        ({catSummary.parties.length})
+                      </span>
+                    )}
+                  </span>
+                  {isActive && <Check size={15} strokeWidth={2.5} />}
                 </button>
               );
             })}
           </div>
-        </div>
 
-        {/* 3. Account (Ledger) */}
-        <div ref={accountSectionRef} className="mb-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-              Account
-            </span>
-            {filters.party !== 'all' && (
+          <PrimaryBtn onClick={() => setActivePicker(null)}>
+            Done ({displayEntries.length} {displayEntries.length === 1 ? 'entry' : 'entries'})
+          </PrimaryBtn>
+        </div>
+      </Sheet>
+
+      {/* 3. Individual Account Picker */}
+      <Sheet
+        open={activePicker === 'account'}
+        onClose={() => setActivePicker(null)}
+        title="Filter by Account"
+        description={
+          filters.categories.length === 0
+            ? 'Select a ledger account'
+            : filters.categories.length === 1
+            ? `Showing accounts in ${filters.categories[0]}`
+            : 'Showing accounts in selected categories'
+        }
+      >
+        <div className="space-y-3">
+          <div className="relative flex items-center">
+            <Search
+              size={14}
+              className="absolute left-3 text-[var(--muted-foreground)] pointer-events-none"
+            />
+            <input
+              value={accountSearch}
+              onChange={e => setAccountSearch(e.target.value)}
+              placeholder="Search account, category, or phone..."
+              autoFocus
+              className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--background)] border border-[var(--input)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
+            />
+            {accountSearch && (
               <button
                 type="button"
-                onClick={() => updateFilters({ party: 'all', partyCategory: '' })}
-                className="text-xs font-semibold text-[var(--accent-foreground)] hover:underline"
+                onClick={() => setAccountSearch('')}
+                aria-label="Clear account search"
+                className="absolute right-2.5 p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
               >
-                Show All
+                <X size={14} />
               </button>
             )}
           </div>
-          <PartyCombobox
-            value={filters.party === 'all' ? '' : filters.party}
-            selectedCategory={filters.categories.length === 1 ? filters.categories[0] : ''}
-            onChange={(val, resolvedCat) => handlePartyFilterChange(val, resolvedCat)}
-            parties={scopedPartiesForCombobox}
-            allowCreate={false}
-            placeholder={
-              filters.categories.length === 0
-                ? 'Search account or phone (empty for all)...'
-                : filters.categories.length === 1
-                ? `Search account in ${filters.categories[0]}...`
-                : 'Search account in selected categories...'
-            }
-          />
-        </div>
 
-        {/* 4. Payment Mode */}
-        <div className="mb-4">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
-            Payment Mode
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { v: 'all', label: 'All Modes' },
-                { v: 'Cash', label: 'Cash Only' },
-                { v: 'Bank', label: 'Bank Only' },
-              ] as { v: AccountFilter; label: string }[]
-            ).map(opt => {
-              const active = filters.account === opt.v;
-              return (
-                <button
-                  key={opt.v}
-                  type="button"
-                  onClick={() => updateFilters({ account: opt.v })}
-                  className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
-                    active
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 5. Transaction Type */}
-        <div className="mb-4">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
-            Transaction Type
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { v: 'all', label: 'All Types' },
-                { v: 'in', label: 'Cash IN' },
-                { v: 'out', label: 'Cash OUT' },
-              ] as { v: TypeFilter; label: string }[]
-            ).map(opt => {
-              const active = filters.type === opt.v;
-              return (
-                <button
-                  key={opt.v}
-                  type="button"
-                  onClick={() => updateFilters({ type: opt.v })}
-                  className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
-                    active
-                      ? opt.v === 'in'
-                        ? 'bg-[var(--emerald)] text-white border-[var(--emerald)]'
-                        : opt.v === 'out'
-                        ? 'bg-[var(--rose)] text-white border-[var(--rose)]'
-                        : 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 6. Receipt Attachment */}
-        <div className="mb-4">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
-            Receipt Attachment
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { v: 'all', label: 'All Entries' },
-                { v: 'with', label: 'With Receipt' },
-                { v: 'without', label: 'No Receipt' },
-              ] as { v: ReceiptFilter; label: string }[]
-            ).map(opt => {
-              const active = filters.receipt === opt.v;
-              return (
-                <button
-                  key={opt.v}
-                  type="button"
-                  onClick={() => updateFilters({ receipt: opt.v })}
-                  className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
-                    active
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 7. Amount Range */}
-        <div className="mb-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-              Amount Range (₹)
-            </span>
-            {hasAmountFilter && (
+          <div className="space-y-1.5 max-h-72 overflow-y-auto">
+            {!accountSearch.trim() && (
               <button
                 type="button"
-                onClick={() => updateFilters({ minAmount: '', maxAmount: '' })}
-                className="text-xs font-semibold text-[var(--accent-foreground)] hover:underline"
+                onClick={() => handleSelectAccount('all')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+                  filters.party === 'all'
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
+              >
+                <span>All Accounts</span>
+                {filters.party === 'all' && <Check size={15} strokeWidth={2.5} />}
+              </button>
+            )}
+
+            {scopedAccounts.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[var(--muted-foreground)]">
+                No matching accounts found.
+              </div>
+            ) : (
+              scopedAccounts.map(acc => {
+                const isSelected =
+                  filters.party !== 'all' &&
+                  filters.party.trim().toLowerCase() === acc.key &&
+                  (!filters.partyCategory ||
+                    filters.partyCategory.trim().toLowerCase() === acc.categoryKey);
+                return (
+                  <button
+                    key={acc.compositeKey}
+                    type="button"
+                    onClick={() => handleSelectAccount(acc.name, acc.category)}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
+                      isSelected
+                        ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                        : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-sm font-semibold truncate">{acc.name}</span>
+                        {filters.categories.length !== 1 && (
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-md ${
+                              isSelected
+                                ? 'bg-white/20 text-[var(--primary-foreground)]'
+                                : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
+                            }`}
+                          >
+                            {acc.category}
+                          </span>
+                        )}
+                      </div>
+                      {acc.phone && (
+                        <div
+                          className={`text-[11px] mt-0.5 ${
+                            isSelected ? 'opacity-80' : 'text-[var(--muted-foreground)]'
+                          }`}
+                        >
+                          {acc.phone}
+                        </div>
+                      )}
+                    </div>
+                    {isSelected && <Check size={15} strokeWidth={2.5} className="shrink-0 ml-2" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </Sheet>
+
+      {/* 4. Individual Payment Mode Picker */}
+      <Sheet
+        open={activePicker === 'mode'}
+        onClose={() => setActivePicker(null)}
+        title="Payment Mode"
+        description="Filter by Cash or Bank / UPI"
+      >
+        <div className="space-y-1.5">
+          {(
+            [
+              { v: 'all', label: 'All Modes', icon: null },
+              { v: 'Cash', label: 'Cash Only', icon: <Banknote size={15} /> },
+              { v: 'Bank', label: 'Bank / UPI Only', icon: <Landmark size={15} /> },
+            ] as { v: AccountFilter; label: string; icon: React.ReactNode }[]
+          ).map(opt => {
+            const active = filters.account === opt.v;
+            return (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => {
+                  updateFilters({ account: opt.v });
+                  setActivePicker(null);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+                  active
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {opt.icon}
+                  <span>{opt.label}</span>
+                </span>
+                {active && <Check size={15} strokeWidth={2.5} />}
+              </button>
+            );
+          })}
+        </div>
+      </Sheet>
+
+      {/* 5. Individual Transaction Type Picker */}
+      <Sheet
+        open={activePicker === 'type'}
+        onClose={() => setActivePicker(null)}
+        title="Transaction Type"
+        description="Show all entries, only Cash IN, or only Cash OUT"
+      >
+        <div className="space-y-1.5">
+          {(
+            [
+              { v: 'all', label: 'All Types', icon: null },
+              { v: 'in', label: 'Cash IN (+)', icon: <ArrowDownLeft size={15} /> },
+              { v: 'out', label: 'Cash OUT (-)', icon: <ArrowUpRight size={15} /> },
+            ] as { v: TypeFilter; label: string; icon: React.ReactNode }[]
+          ).map(opt => {
+            const active = filters.type === opt.v;
+            return (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => {
+                  updateFilters({ type: opt.v });
+                  setActivePicker(null);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+                  active
+                    ? opt.v === 'in'
+                      ? 'bg-[var(--emerald)] text-white border-[var(--emerald)]'
+                      : opt.v === 'out'
+                      ? 'bg-[var(--rose)] text-white border-[var(--rose)]'
+                      : 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {opt.icon}
+                  <span>{opt.label}</span>
+                </span>
+                {active && <Check size={15} strokeWidth={2.5} />}
+              </button>
+            );
+          })}
+        </div>
+      </Sheet>
+
+      {/* 6. Individual Receipt Attachment Picker */}
+      <Sheet
+        open={activePicker === 'receipt'}
+        onClose={() => setActivePicker(null)}
+        title="Receipt Attachment"
+        description="Filter entries by attached receipt image"
+      >
+        <div className="space-y-1.5">
+          {(
+            [
+              { v: 'all', label: 'All Entries' },
+              { v: 'with', label: 'With Receipt' },
+              { v: 'without', label: 'No Receipt' },
+            ] as { v: ReceiptFilter; label: string }[]
+          ).map(opt => {
+            const active = filters.receipt === opt.v;
+            return (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => {
+                  updateFilters({ receipt: opt.v });
+                  setActivePicker(null);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+                  active
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {active && <Check size={15} strokeWidth={2.5} />}
+              </button>
+            );
+          })}
+        </div>
+      </Sheet>
+
+      {/* 7. Individual Amount Range Picker */}
+      <Sheet
+        open={activePicker === 'amount'}
+        onClose={() => setActivePicker(null)}
+        title="Amount Range (₹)"
+        description="Filter transactions by minimum and maximum amount"
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-medium text-[var(--muted-foreground)] mb-1">
+                Min ₹
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={filters.minAmount}
+                onChange={e => updateFilters({ minAmount: sanitizeAmountInput(e.target.value) })}
+                placeholder="e.g. 500"
+                className="w-full bg-[var(--background)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-[var(--muted-foreground)] mb-1">
+                Max ₹
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={filters.maxAmount}
+                onChange={e => updateFilters({ maxAmount: sanitizeAmountInput(e.target.value) })}
+                placeholder="e.g. 10000"
+                className="w-full bg-[var(--background)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            {hasAmountFilter && (
+              <Button
+                variant="outline"
+                size="lg"
+                onClick={() => {
+                  updateFilters({ minAmount: '', maxAmount: '' });
+                  setActivePicker(null);
+                }}
               >
                 Clear
-              </button>
+              </Button>
             )}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="text"
-              inputMode="decimal"
-              value={filters.minAmount}
-              onChange={e => updateFilters({ minAmount: sanitizeAmountInput(e.target.value) })}
-              placeholder="Min ₹ (e.g. 500)"
-              className="w-full bg-[var(--background)] border border-[var(--border)] rounded-xl px-3 py-2 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
-            />
-            <input
-              type="text"
-              inputMode="decimal"
-              value={filters.maxAmount}
-              onChange={e => updateFilters({ maxAmount: sanitizeAmountInput(e.target.value) })}
-              placeholder="Max ₹ (e.g. 10000)"
-              className="w-full bg-[var(--background)] border border-[var(--border)] rounded-xl px-3 py-2 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
-            />
+            <PrimaryBtn onClick={() => setActivePicker(null)}>
+              Apply Amount Filter
+            </PrimaryBtn>
           </div>
         </div>
+      </Sheet>
 
-        {/* 8. Sort Order */}
-        <div className="mb-5">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
-            Sort Order
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                { v: 'date_desc', label: 'Newest First' },
-                { v: 'date_asc', label: 'Oldest First (Passbook)' },
-                { v: 'amount_desc', label: 'Amount: High → Low' },
-                { v: 'amount_asc', label: 'Amount: Low → High' },
-              ] as { v: StatementSort; label: string }[]
-            ).map(opt => {
-              const active = filters.sortBy === opt.v;
-              return (
-                <button
-                  key={opt.v}
-                  type="button"
-                  onClick={() => updateFilters({ sortBy: opt.v })}
-                  className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition-colors ${
-                    active
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+      {/* 8. Individual Sort Order Picker */}
+      <Sheet
+        open={activePicker === 'sort'}
+        onClose={() => setActivePicker(null)}
+        title="Sort Order"
+        description="Choose how statement entries are ordered"
+      >
+        <div className="space-y-1.5">
+          {(
+            [
+              { v: 'date_desc', label: 'Newest First' },
+              { v: 'date_asc', label: 'Oldest First (Passbook)' },
+              { v: 'amount_desc', label: 'Amount: High → Low' },
+              { v: 'amount_asc', label: 'Amount: Low → High' },
+            ] as { v: StatementSort; label: string }[]
+          ).map(opt => {
+            const active = filters.sortBy === opt.v;
+            return (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => {
+                  updateFilters({ sortBy: opt.v });
+                  setActivePicker(null);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+                  active
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {active && <Check size={15} strokeWidth={2.5} />}
+              </button>
+            );
+          })}
         </div>
-
-        <PrimaryBtn onClick={() => setFilterSheetOpen(false)}>
-          Show {displayEntries.length} {displayEntries.length === 1 ? 'Entry' : 'Entries'}
-        </PrimaryBtn>
       </Sheet>
     </div>
   );
