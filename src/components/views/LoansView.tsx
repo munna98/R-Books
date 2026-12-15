@@ -198,14 +198,16 @@ export default function LoansView({
       </div>
 
       {/* View Switcher: Accounts vs Groups */}
-      <Seg
-        value={subView}
-        onChange={setSubView}
-        options={[
-          { v: 'accounts', label: `Accounts (${parties.length})` },
-          { v: 'groups', label: `Groups (${categories.length})` },
-        ]}
-      />
+      <div className="sticky top-0 z-10 -mx-4 px-4 pt-1 pb-2 bg-[var(--background)]">
+        <Seg
+          value={subView}
+          onChange={setSubView}
+          options={[
+            { v: 'accounts', label: `Accounts (${parties.length})` },
+            { v: 'groups', label: `Groups (${categories.length})` },
+          ]}
+        />
+      </div>
 
       {subView === 'groups' ? (
         <div className="space-y-4">
