@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowLeft,
@@ -10,7 +10,6 @@ import {
   Check,
   ImagePlus,
   Landmark,
-  UserRound,
   X,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
@@ -54,12 +53,6 @@ export default function QuickAddEntryWizard({
   const formattedAmount = formatIndianAmountInput(amount);
   const steps = ['Account', 'Amount', 'Note', 'Review'];
   const progress = ((step + 1) / steps.length) * 100;
-
-  const selectedParty = useMemo(
-    () => parties.find(p => p.key === party.trim().toLowerCase() &&
-      (!cleanCategory || p.categoryKey === cleanCategory.toLowerCase())),
-    [parties, party, cleanCategory]
-  );
 
   function handlePartyChange(nextParty: string, resolvedPartyCategory?: string) {
     setParty(nextParty);
