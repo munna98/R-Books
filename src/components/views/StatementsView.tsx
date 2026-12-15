@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
-import { formatDDMMYYYY, inr, isoDate, sanitizeAmountInput } from '@/lib/store';
+import { formatDDMMYYYY, inr, isoDate, isOwnerParty, sanitizeAmountInput } from '@/lib/store';
 import { shareStatementImage } from '@/lib/statementImage';
 import {
   computeFilteredStatement,
@@ -35,6 +35,7 @@ import {
   getFinancialYearLabel,
   shiftYearMonth,
   type AccountFilter,
+  type BalanceFilter,
   type DatePreset,
   type ReceiptFilter,
   type StatementFilterState,
@@ -316,34 +317,81 @@ export default function StatementsView({
     }
   }
 
+  const balanceFilter: BalanceFilter = filters.balanceFilter ?? 'all';
+
   const sortedAccounts = useMemo(() => {
+    const byBalance =
+      balanceFilter === 'get'
+        ? parties.filter(p => !isOwnerParty(p.key) && p.net > 0.004)
+        : balanceFilter === 'owe'
+        ? parties.filter(p => !isOwnerParty(p.key) && p.net < -0.004)
+        : parties;
+
     const q = accountSearch.trim().toLowerCase();
     const matched = q
-      ? parties.filter(
+      ? byBalance.filter(
           p =>
             p.name.toLowerCase().includes(q) ||
             p.category.toLowerCase().includes(q) ||
             (p.phone && p.phone.includes(q))
         )
-      : parties;
+      : byBalance;
     return [...matched].sort(
       (a, b) =>
         b.count - a.count ||
         Math.abs(b.net) - Math.abs(a.net) ||
         a.name.localeCompare(b.name)
     );
-  }, [parties, accountSearch]);
+  }, [parties, balanceFilter, accountSearch]);
 
   if (filters.party === 'all') {
     return (
       <div className="p-4 space-y-3.5">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)] m-0">
-            Statements
+            {balanceFilter === 'get'
+              ? "You'll Get"
+              : balanceFilter === 'owe'
+              ? 'You Owe'
+              : 'Statements'}
           </h1>
           <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
-            Tap an account to view its statement
+            {balanceFilter === 'get'
+              ? 'Accounts that owe you · tap one to view its statement'
+              : balanceFilter === 'owe'
+              ? 'Accounts you owe · tap one to view its statement'
+              : 'Tap an account to view its statement'}
           </p>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {(
+            [
+              { v: 'all', label: 'All Accounts' },
+              { v: 'get', label: "You'll Get" },
+              { v: 'owe', label: 'You Owe' },
+            ] as const
+          ).map(opt => {
+            const active = balanceFilter === opt.v;
+            return (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => updateFilters({ balanceFilter: opt.v })}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  active
+                    ? opt.v === 'get'
+                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border-[var(--emerald-border)]'
+                      : opt.v === 'owe'
+                      ? 'bg-[var(--rose-soft)] text-[var(--rose)] border-[var(--rose-border)]'
+                      : 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="relative flex items-center">
@@ -372,16 +420,34 @@ export default function StatementsView({
         {sortedAccounts.length === 0 ? (
           <EmptyState
             icon={<User size={20} />}
-            title={parties.length === 0 ? 'No accounts yet' : 'No matching accounts'}
+            title={
+              parties.length === 0
+                ? 'No accounts yet'
+                : balanceFilter === 'get'
+                ? 'No receivables'
+                : balanceFilter === 'owe'
+                ? 'No payables'
+                : 'No matching accounts'
+            }
             description={
               parties.length === 0
                 ? 'Add an entry or account first to view its statement.'
+                : balanceFilter !== 'all'
+                ? 'No accounts currently match this balance filter.'
                 : 'Try a different account name or group.'
             }
             action={
               accountSearch ? (
                 <Button variant="outline" size="sm" onClick={() => setAccountSearch('')}>
                   Clear search
+                </Button>
+              ) : balanceFilter !== 'all' ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => updateFilters({ balanceFilter: 'all' })}
+                >
+                  Show all accounts
                 </Button>
               ) : undefined
             }

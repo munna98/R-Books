@@ -16,6 +16,7 @@ import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
 import { computeReceivablesPayables, formatDDMMYYYY, inr } from '@/lib/store';
 import { Badge, Button, Card, EmptyState } from '@/components/ui';
+import type { StatementFilterState } from '@/lib/statementFilters';
 import type { Entry, EntryType } from '@/lib/types';
 
 const RECENT_LIMIT = 10;
@@ -26,12 +27,14 @@ export default function HomeView({
   onSelectEntry,
   onViewReceipt,
   onOpenGuide,
+  onOpenStatement,
 }: {
   openAdd: (type: EntryType, category?: string, party?: string) => void;
   openEdit: (entry: Entry) => void;
   onSelectEntry?: (entry: Entry) => void;
   onViewReceipt?: (entry: Entry) => void;
   onOpenGuide?: () => void;
+  onOpenStatement?: (overrides?: Partial<StatementFilterState>) => void;
 }) {
   const {
     entries,
@@ -226,7 +229,11 @@ export default function HomeView({
         <div className="space-y-4">
           {/* Summary Cards: You'll Get vs You Owe */}
           <div className="grid grid-cols-2 gap-2.5">
-            <Card className="p-3.5">
+            <button
+              type="button"
+              onClick={() => onOpenStatement?.({ party: 'all', balanceFilter: 'get' })}
+              className="text-left rounded-2xl bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-xs)] p-3.5 hover:bg-[var(--muted)]/40 transition-colors focus-ring"
+            >
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-medium text-[var(--muted-foreground)]">
                   You&apos;ll Get
@@ -241,9 +248,13 @@ export default function HomeView({
               <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
                 Owed to you
               </div>
-            </Card>
+            </button>
 
-            <Card className="p-3.5">
+            <button
+              type="button"
+              onClick={() => onOpenStatement?.({ party: 'all', balanceFilter: 'owe' })}
+              className="text-left rounded-2xl bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-xs)] p-3.5 hover:bg-[var(--muted)]/40 transition-colors focus-ring"
+            >
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-medium text-[var(--muted-foreground)]">
                   You Owe
@@ -258,7 +269,7 @@ export default function HomeView({
               <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
                 Pending to pay back
               </div>
-            </Card>
+            </button>
           </div>
 
           {/* Recent Transactions */}

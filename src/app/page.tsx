@@ -277,6 +277,7 @@ export default function App() {
             onSelectEntry={entry => navigate({ detailEntry: entry })}
             onViewReceipt={entry => navigate({ receiptEntry: entry })}
             onOpenGuide={openGuide}
+            onOpenStatement={openStatement}
           />
         )}
         {view === 'loans' && (

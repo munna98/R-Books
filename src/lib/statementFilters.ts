@@ -17,6 +17,7 @@ export type DatePreset =
 
 export type AccountFilter = 'all' | 'Cash' | 'Bank';
 export type TypeFilter = 'all' | 'in' | 'out';
+export type BalanceFilter = 'all' | 'get' | 'owe';
 export type ReceiptFilter = 'all' | 'with' | 'without';
 export type StatementSort = 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
 
@@ -30,6 +31,7 @@ export interface StatementFilterState {
   partyCategory: string; // optional category scope for party when categories is empty
   account: AccountFilter;
   type: TypeFilter;
+  balanceFilter: BalanceFilter;
   receipt: ReceiptFilter;
   search: string;
   minAmount: string;
@@ -55,6 +57,7 @@ export function createDefaultStatementFilters(todayStr = isoDate()): StatementFi
     partyCategory: '',
     account: 'all',
     type: 'all',
+    balanceFilter: 'all',
     receipt: 'all',
     search: '',
     minAmount: '',
