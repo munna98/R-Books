@@ -9,6 +9,7 @@ import LoansView from '@/components/views/LoansView';
 import StatementsView from '@/components/views/StatementsView';
 import ReportsView from '@/components/views/ReportsView';
 import AddEntrySheet from '@/components/sheets/AddEntrySheet';
+import TransactionDetailSheet from '@/components/sheets/TransactionDetailSheet';
 import QuickGuideSheet from '@/components/QuickGuideSheet';
 import SyncStatusSheet from '@/components/SyncStatusSheet';
 import ReceiptViewerModal from '@/components/ReceiptViewerModal';
@@ -66,6 +67,7 @@ export default function App() {
   const [sheetCategory, setSheetCategory] = useState<string>('');
   const [sheetParty, setSheetParty] = useState<string>('');
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
+  const [detailEntry, setDetailEntry] = useState<Entry | null>(null);
   const [receiptEntry, setReceiptEntry] = useState<Entry | null>(null);
   const [statementFilters, setStatementFilters] = useState<StatementFilterState>(() =>
     loadSavedStatementFilters()
@@ -205,6 +207,7 @@ export default function App() {
           <HomeView
             openAdd={openAdd}
             openEdit={openEdit}
+            onSelectEntry={setDetailEntry}
             onViewReceipt={setReceiptEntry}
             onOpenGuide={() => setGuideOpen(true)}
           />
@@ -257,6 +260,22 @@ export default function App() {
 
       {/* Supabase Sync Status & Diagnostics Sheet */}
       <SyncStatusSheet open={syncSheetOpen} onClose={() => setSyncSheetOpen(false)} />
+
+      {/* Transaction Detail Sheet */}
+      <TransactionDetailSheet
+        entry={detailEntry}
+        onClose={() => setDetailEntry(null)}
+        onEdit={openEdit}
+        onViewReceipt={setReceiptEntry}
+        onViewStatement={(category, party) =>
+          openStatement({
+            preset: 'all',
+            categories: category ? [category] : [],
+            party: party || 'all',
+            partyCategory: party && category ? category : '',
+          })
+        }
+      />
 
       {/* Receipt Image Lightbox Modal */}
       <ReceiptViewerModal entry={receiptEntry} onClose={() => setReceiptEntry(null)} />
