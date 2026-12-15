@@ -316,17 +316,160 @@ export default function StatementsView({
     }
   }
 
-  return (
-    <div className="p-4 space-y-3.5">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-2">
+  const sortedAccounts = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    const matched = q
+      ? parties.filter(
+          p =>
+            p.name.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q) ||
+            (p.phone && p.phone.includes(q))
+        )
+      : parties;
+    return [...matched].sort(
+      (a, b) =>
+        b.count - a.count ||
+        Math.abs(b.net) - Math.abs(a.net) ||
+        a.name.localeCompare(b.name)
+    );
+  }, [parties, accountSearch]);
+
+  if (filters.party === 'all') {
+    return (
+      <div className="p-4 space-y-3.5">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)] m-0">
             Statements
           </h1>
           <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
-            Tap any filter pill below to narrow down records
+            Tap an account to view its statement
           </p>
+        </div>
+
+        <div className="relative flex items-center">
+          <Search
+            size={15}
+            className="absolute left-3 text-[var(--muted-foreground)] pointer-events-none"
+          />
+          <input
+            value={accountSearch}
+            onChange={e => setAccountSearch(e.target.value)}
+            placeholder="Search account, group, or phone..."
+            className="w-full h-9 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs sm:text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
+          />
+          {accountSearch && (
+            <button
+              type="button"
+              onClick={() => setAccountSearch('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        {sortedAccounts.length === 0 ? (
+          <EmptyState
+            icon={<User size={20} />}
+            title={parties.length === 0 ? 'No accounts yet' : 'No matching accounts'}
+            description={
+              parties.length === 0
+                ? 'Add an entry or account first to view its statement.'
+                : 'Try a different account name or group.'
+            }
+            action={
+              accountSearch ? (
+                <Button variant="outline" size="sm" onClick={() => setAccountSearch('')}>
+                  Clear search
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <Card>
+            {sortedAccounts.map((p, idx) => {
+              const isLast = idx === sortedAccounts.length - 1;
+              const settled = Math.abs(p.net) < 0.005;
+              const isPositive = p.net > 0.004;
+              return (
+                <button
+                  key={`${p.categoryKey}::${p.key}`}
+                  type="button"
+                  onClick={() => handleSelectAccount(p.name, p.category)}
+                  className={`w-full text-left flex items-center gap-3 px-3.5 py-3 hover:bg-[var(--muted)]/50 transition-colors ${
+                    isLast ? '' : 'border-b border-[var(--border)]'
+                  }`}
+                >
+                  <div className="w-9 h-9 rounded-xl bg-[var(--accent-surface)] text-[var(--accent-foreground)] grid place-items-center shrink-0 font-bold text-sm">
+                    {p.name.charAt(0).toUpperCase()}
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                        {p.name}
+                      </span>
+                      <Badge variant="accent">{p.category}</Badge>
+                    </div>
+                    <div className="text-xs text-[var(--muted-foreground)] mt-0.5">
+                      {p.count} {p.count === 1 ? 'entry' : 'entries'}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="text-right">
+                      <div
+                        className="num font-bold text-sm"
+                        style={{
+                          color: settled
+                            ? 'var(--muted-foreground)'
+                            : isPositive
+                            ? 'var(--emerald)'
+                            : 'var(--rose)',
+                        }}
+                      >
+                        {settled ? 'Settled' : inr(p.net)}
+                      </div>
+                      {!settled && (
+                        <div className="text-[10px] text-[var(--muted-foreground)]">
+                          {isPositive ? 'You get' : 'You owe'}
+                        </div>
+                      )}
+                    </div>
+                    <ChevronRight size={15} className="text-[var(--muted-foreground)]" />
+                  </div>
+                </button>
+              );
+            })}
+          </Card>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-4 space-y-3.5">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => updateFilters({ party: 'all', partyCategory: '' })}
+            aria-label="Back to accounts"
+            title="Back to accounts"
+            className="w-8 h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors grid place-items-center shrink-0 mt-0.5"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)] m-0 truncate">
+              {filters.party}
+            </h1>
+            <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0 truncate">
+              {filters.partyCategory ? `${filters.partyCategory} · Statement` : 'Account Statement'}
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
