@@ -1050,7 +1050,7 @@ export default function StatementsView({
         description="Select one or more groups"
       >
         <div className="space-y-3">
-          <div className="space-y-1.5 max-h-72 overflow-y-auto">
+          <div className="space-y-1.5">
             <button
               type="button"
               onClick={() => {
@@ -1147,7 +1147,7 @@ export default function StatementsView({
             )}
           </div>
 
-          <div className="space-y-1.5 max-h-72 overflow-y-auto">
+          <div className="space-y-1.5">
             {!accountSearch.trim() && (
               <button
                 type="button"
