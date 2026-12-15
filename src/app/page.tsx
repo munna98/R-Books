@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Cloud, CloudOff, HardDrive, HelpCircle, Moon, RefreshCw, Sun } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import BottomNav from '@/components/BottomNav';
@@ -73,6 +73,73 @@ export default function App() {
     loadSavedStatementFilters()
   );
 
+  // Keep Android/WebView system back inside the app. Each tab or overlay pushes
+  // a lightweight history entry; popstate restores the previous UI state.
+  const navigationRef = useRef({
+    view: 'home' as View,
+    guideOpen: false,
+    syncSheetOpen: false,
+    sheetOpen: false,
+    detailEntry: null as Entry | null,
+    receiptEntry: null as Entry | null,
+  });
+  const backStackRef = useRef<Array<typeof navigationRef.current>>([]);
+
+  const navigate = useCallback((next: Partial<typeof navigationRef.current>) => {
+    const current = navigationRef.current;
+    backStackRef.current.push({ ...current });
+    window.history.pushState({ rBooksNavigation: true }, '', window.location.href);
+    navigationRef.current = { ...current, ...next };
+    setView(navigationRef.current.view);
+    setGuideOpen(navigationRef.current.guideOpen);
+    setSyncSheetOpen(navigationRef.current.syncSheetOpen);
+    setSheetOpen(navigationRef.current.sheetOpen);
+    setDetailEntry(navigationRef.current.detailEntry);
+    setReceiptEntry(navigationRef.current.receiptEntry);
+  }, []);
+
+  const closeTopLayer = useCallback(() => {
+    const current = navigationRef.current;
+    if (current.receiptEntry) navigate({ receiptEntry: null });
+    else if (current.detailEntry) navigate({ detailEntry: null });
+    else if (current.sheetOpen) navigate({ sheetOpen: false });
+    else if (current.guideOpen) navigate({ guideOpen: false });
+    else if (current.syncSheetOpen) navigate({ syncSheetOpen: false });
+    else if (current.view !== 'home') navigate({ view: 'home' });
+    else window.history.pushState({ rBooksNavigation: true }, '', window.location.href);
+  }, [navigate]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const previous = backStackRef.current.pop();
+      if (previous) {
+        navigationRef.current = previous;
+        setView(previous.view);
+        setGuideOpen(previous.guideOpen);
+        setSyncSheetOpen(previous.syncSheetOpen);
+        setSheetOpen(previous.sheetOpen);
+        setDetailEntry(previous.detailEntry);
+        setReceiptEntry(previous.receiptEntry);
+      } else {
+        closeTopLayer();
+      }
+    };
+
+    // Seed a protected in-app history entry for Android system back.
+    window.history.replaceState({ rBooksNavigation: true }, '', window.location.href);
+    window.history.pushState({ rBooksNavigation: true }, '', window.location.href);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [closeTopLayer]);
+
+  const closeGuide = useCallback(() => navigate({ guideOpen: false }), [navigate]);
+  const closeSyncSheet = useCallback(() => navigate({ syncSheetOpen: false }), [navigate]);
+  const closeEntrySheet = useCallback(() => navigate({ sheetOpen: false }), [navigate]);
+  const closeDetail = useCallback(() => navigate({ detailEntry: null }), [navigate]);
+  const closeReceipt = useCallback(() => navigate({ receiptEntry: null }), [navigate]);
+  const openGuide = useCallback(() => navigate({ guideOpen: true }), [navigate]);
+  const openSyncSheet = useCallback(() => navigate({ syncSheetOpen: true }), [navigate]);
+
   useEffect(() => {
     saveStatementFilters(statementFilters);
   }, [statementFilters]);
@@ -80,7 +147,7 @@ export default function App() {
   const openStatement = (overrides?: Partial<StatementFilterState>) => {
     const base = createDefaultStatementFilters();
     setStatementFilters({ ...base, ...overrides });
-    setView('statements');
+    navigate({ view: 'statements' });
   };
 
   useEffect(() => {
@@ -148,7 +215,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => setSyncSheetOpen(true)}
+              onClick={openSyncSheet}
               className="flex items-center gap-1 text-[10px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium transition-colors"
               title="View Supabase sync status"
             >
@@ -180,7 +247,7 @@ export default function App() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setGuideOpen(true)}
+            onClick={openGuide}
             aria-label="How to use R Books"
             title="How to use R Books"
             className="h-8 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors inline-flex items-center gap-1 text-xs font-medium focus-ring"
@@ -207,9 +274,9 @@ export default function App() {
           <HomeView
             openAdd={openAdd}
             openEdit={openEdit}
-            onSelectEntry={setDetailEntry}
-            onViewReceipt={setReceiptEntry}
-            onOpenGuide={() => setGuideOpen(true)}
+            onSelectEntry={entry => navigate({ detailEntry: entry })}
+            onViewReceipt={entry => navigate({ receiptEntry: entry })}
+            onOpenGuide={openGuide}
           />
         )}
         {view === 'loans' && (
@@ -241,7 +308,7 @@ export default function App() {
       {/* Unified Bottom Nav */}
       <BottomNav
         view={view}
-        setView={setView}
+        setView={nextView => navigate({ view: nextView })}
         onFab={() => openAdd('in')}
       />
 
@@ -252,19 +319,19 @@ export default function App() {
         initialCategory={sheetCategory}
         initialParty={sheetParty}
         editEntry={editEntry}
-        onClose={() => setSheetOpen(false)}
+        onClose={closeEntrySheet}
       />
 
       {/* Beginner Quick Guide Sheet */}
-      <QuickGuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <QuickGuideSheet open={guideOpen} onClose={closeGuide} />
 
       {/* Supabase Sync Status & Diagnostics Sheet */}
-      <SyncStatusSheet open={syncSheetOpen} onClose={() => setSyncSheetOpen(false)} />
+      <SyncStatusSheet open={syncSheetOpen} onClose={closeSyncSheet} />
 
       {/* Transaction Detail Sheet */}
       <TransactionDetailSheet
         entry={detailEntry}
-        onClose={() => setDetailEntry(null)}
+        onClose={closeDetail}
         onEdit={openEdit}
         onViewReceipt={setReceiptEntry}
         onViewStatement={(category, party) =>
@@ -278,7 +345,7 @@ export default function App() {
       />
 
       {/* Receipt Image Lightbox Modal */}
-      <ReceiptViewerModal entry={receiptEntry} onClose={() => setReceiptEntry(null)} />
+      <ReceiptViewerModal entry={receiptEntry} onClose={closeReceipt} />
     </div>
   );
 }
