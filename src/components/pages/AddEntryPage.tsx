@@ -424,8 +424,20 @@ function AddEntryPageForm({
             </div>
           </div>
 
-          {/* 3. Account & Group */}
+          {/* 3. Date, Account & Group */}
           <div className="space-y-4 pt-1">
+            <div>
+              <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
+                Date
+              </label>
+              <input
+                type="date"
+                value={date}
+                onChange={e => setDate(e.target.value)}
+                className="w-full min-w-0 h-10 bg-[var(--card)] border border-[var(--input)] rounded-xl px-3 text-xs font-semibold text-[var(--foreground)] outline-none focus:border-[var(--ring)] appearance-none"
+              />
+            </div>
+
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-[var(--foreground)]">
@@ -549,18 +561,6 @@ function AddEntryPageForm({
                   className="w-full mt-2 bg-[var(--card)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
                 />
               )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
-                Date
-              </label>
-              <input
-                type="date"
-                value={date}
-                onChange={e => setDate(e.target.value)}
-                className="w-full min-w-0 h-10 bg-[var(--card)] border border-[var(--input)] rounded-xl px-3 text-xs font-semibold text-[var(--foreground)] outline-none focus:border-[var(--ring)] appearance-none"
-              />
             </div>
           </div>
 
