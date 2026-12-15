@@ -641,7 +641,7 @@ export default function HomeView({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-[var(--foreground)] m-0">
-                      {breakdownMode === 'category' ? 'Category Summary' : 'Party Summary'}
+                      {breakdownMode === 'category' ? 'Group Summary' : 'Party Summary'}
                     </h3>
                     <p className="text-[11px] text-[var(--muted-foreground)] m-0">
                       Tap any row for transaction details
@@ -660,7 +660,7 @@ export default function HomeView({
                             : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                         }`}
                       >
-                        {m === 'category' ? 'Category' : 'Party'}
+                        {m === 'category' ? 'Group' : 'Party'}
                       </button>
                     ))}
                   </div>
@@ -826,7 +826,7 @@ export default function HomeView({
                   <input
                     value={search}
                     onChange={e => setSearch(e.target.value)}
-                    placeholder="Search party, category, or note..."
+                    placeholder="Search party, group, or note..."
                     className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
                   />
                   {search && (

@@ -166,8 +166,8 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   if (categoriesFilter.length > 0) {
     filtersArr.push(
       categoriesFilter.length === 1
-        ? `Category: ${categoriesFilter[0]}`
-        : `Categories: ${categoriesFilter.join(', ')}`
+        ? `Group: ${categoriesFilter[0]}`
+        : `Groups: ${categoriesFilter.join(', ')}`
     );
   }
   if (partyFilter !== 'all') filtersArr.push(`Account: ${partyFilter}`);
@@ -184,7 +184,7 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   const filterDesc =
     filtersArr.length > 0
       ? filtersArr.join('  •  ')
-      : 'All Categories  •  All Accounts  •  All Payment Modes';
+      : 'All Groups  •  All Accounts  •  All Payment Modes';
 
   ctx.fillStyle = '#64748B';
   ctx.font = '500 12px system-ui, -apple-system, sans-serif';
@@ -302,7 +302,7 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
 
   ctx.textAlign = 'left';
   ctx.fillText('DATE', colDateX, curY + 22);
-  ctx.fillText('ACCOUNT / CATEGORY', colDescX, curY + 22);
+  ctx.fillText('ACCOUNT / GROUP', colDescX, curY + 22);
   ctx.fillText('MODE', colAccX, curY + 22);
   ctx.textAlign = 'right';
   ctx.fillText('AMOUNT', colAmtX, curY + 22);

@@ -24,7 +24,7 @@ import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
 import { formatDDMMYYYY, inr } from '@/lib/store';
 import { sharePartyPdfToWhatsApp } from '@/lib/partyPdf';
-import { Badge, Button, Card, ConfirmDialog, EmptyState } from '@/components/ui';
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Seg } from '@/components/ui';
 import AddPartySheet, { type LedgerCreateMode } from '@/components/sheets/AddPartySheet';
 import type { CategorySummary, Entry, EntryType, PartySummary } from '@/lib/types';
 
@@ -58,6 +58,8 @@ export default function LoansView({
   onOpenStatement?: (category?: string, party?: string) => void;
 }) {
   const { categories, parties, deleteEntry, deleteCategory, deleteParty } = useKhata();
+  const [subView, setSubView] = useState<'accounts' | 'groups'>('accounts');
+  const [groupSearch, setGroupSearch] = useState('');
   const [selectedCatKey, setSelectedCatKey] = useState<string>('all');
   const [openPartyKey, setOpenPartyKey] = useState<string | null>(null);
   const [armEntryId, setArmEntryId] = useState<number | null>(null);
@@ -68,7 +70,7 @@ export default function LoansView({
   const [editPartyTarget, setEditPartyTarget] = useState<PartySummary | null>(null);
   const [partyToDelete, setPartyToDelete] = useState<PartySummary | null>(null);
   const [categoryToDelete, setCategoryToDelete] = useState<CategorySummary | null>(null);
-  const [copiedCat, setCopiedCat] = useState(false);
+  const [copiedCatKey, setCopiedCatKey] = useState<string | null>(null);
 
   const activeCategory = useMemo(
     () =>
@@ -115,6 +117,16 @@ export default function LoansView({
     );
   }, [scopedParties, q]);
 
+  const gq = groupSearch.trim().toLowerCase();
+  const filteredGroups = useMemo(() => {
+    if (!gq) return categories;
+    return categories.filter(
+      c =>
+        c.name.toLowerCase().includes(gq) ||
+        c.parties.some(p => p.name.toLowerCase().includes(gq))
+    );
+  }, [categories, gq]);
+
   function handleDelEntry(id: number) {
     if (armEntryId !== id) {
       setArmEntryId(id);
@@ -152,7 +164,7 @@ export default function LoansView({
         : '';
 
     const text =
-      `Category Statement: ${cat.name}\n` +
+      `Group Statement: ${cat.name}\n` +
       `---------------------------\n` +
       `Total Paid: ${inr(cat.totalOut)}\n` +
       `Total Got: ${inr(cat.totalIn)}\n` +
@@ -164,8 +176,8 @@ export default function LoansView({
 
     if (navigator.clipboard) {
       navigator.clipboard.writeText(text);
-      setCopiedCat(true);
-      setTimeout(() => setCopiedCat(false), 2000);
+      setCopiedCatKey(cat.key);
+      setTimeout(() => setCopiedCatKey(prev => (prev === cat.key ? null : prev)), 2000);
     }
   }
 
@@ -175,14 +187,227 @@ export default function LoansView({
       <div className="flex items-start justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)] m-0">
-            Accounts
+            {subView === 'groups' ? 'Groups' : 'Accounts'}
           </h1>
           <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
-            {parties.length} {parties.length === 1 ? 'account' : 'accounts'} across{' '}
-            {categories.length} {categories.length === 1 ? 'category' : 'categories'} · Tap any account to view ledger
+            {subView === 'groups'
+              ? `${categories.length} ${categories.length === 1 ? 'group' : 'groups'} organizing ${parties.length} ${parties.length === 1 ? 'account' : 'accounts'}`
+              : `${parties.length} ${parties.length === 1 ? 'account' : 'accounts'} across ${categories.length} ${categories.length === 1 ? 'group' : 'groups'} · Tap any account to view ledger`}
           </p>
         </div>
       </div>
+
+      {/* View Switcher: Accounts vs Groups */}
+      <Seg
+        value={subView}
+        onChange={setSubView}
+        options={[
+          { v: 'accounts', label: `Accounts (${parties.length})` },
+          { v: 'groups', label: `Groups (${categories.length})` },
+        ]}
+      />
+
+      {subView === 'groups' ? (
+        <div className="space-y-4">
+          {/* Primary Action: Create New Group */}
+          <Button
+            variant="default"
+            size="lg"
+            className="w-full"
+            onClick={() => openCreateSheet('category')}
+          >
+            <Plus size={16} />
+            <span>Create New Group</span>
+          </Button>
+
+          {/* Group Search Bar */}
+          {categories.length > 0 && (
+            <div className="relative flex items-center">
+              <Search
+                size={15}
+                className="absolute left-3 text-[var(--muted-foreground)] pointer-events-none"
+              />
+              <input
+                value={groupSearch}
+                onChange={e => setGroupSearch(e.target.value)}
+                placeholder="Search groups or accounts inside..."
+                className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
+              />
+              {groupSearch && (
+                <button
+                  type="button"
+                  onClick={() => setGroupSearch('')}
+                  aria-label="Clear group search"
+                  className="absolute right-2.5 p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Groups List */}
+          {categories.length === 0 ? (
+            <EmptyState
+              icon={<FolderKanban size={22} />}
+              title="No groups created yet"
+              description="Create groups like Customers, Suppliers, Staff, or Expenses to organize your accounts."
+              action={
+                <Button
+                  variant="default"
+                  size="md"
+                  onClick={() => openCreateSheet('category')}
+                >
+                  <Plus size={15} />
+                  Create first group
+                </Button>
+              }
+            />
+          ) : filteredGroups.length === 0 ? (
+            <EmptyState
+              icon={<Search size={20} />}
+              title="No matching groups"
+              description="Try a different group name or account name."
+              action={
+                <Button variant="outline" size="sm" onClick={() => setGroupSearch('')}>
+                  Clear search
+                </Button>
+              }
+            />
+          ) : (
+            <div className="space-y-3">
+              {filteredGroups.map(group => {
+                const isCopied = copiedCatKey === group.key;
+                const settled = Math.abs(group.net) < 0.005;
+                return (
+                  <Card key={group.key} className="p-3.5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-[var(--accent-surface)] text-[var(--accent-foreground)] grid place-items-center shrink-0">
+                          <FolderKanban size={16} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-[var(--foreground)] truncate">
+                            {group.name}
+                          </div>
+                          <div className="text-[11px] text-[var(--muted-foreground)]">
+                            {group.parties.length}{' '}
+                            {group.parties.length === 1 ? 'account' : 'accounts'} ·{' '}
+                            {group.count} {group.count === 1 ? 'entry' : 'entries'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onOpenStatement && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenStatement(group.name)}
+                            title={`View statement for ${group.name}`}
+                            className="inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+                          >
+                            <FileText size={12} />
+                            <span>Statement</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => copyCategorySummary(group)}
+                          title={`Copy ${group.name} summary`}
+                          className="inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+                        >
+                          {isCopied ? (
+                            <CheckCheck size={12} className="text-[var(--emerald)]" />
+                          ) : (
+                            <Copy size={12} />
+                          )}
+                          <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setCategoryToDelete(group)}
+                          title={`Delete Group ${group.name}`}
+                          aria-label={`Delete Group ${group.name}`}
+                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] transition-colors"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 bg-[var(--background)] border border-[var(--border)] rounded-xl p-2.5 text-center">
+                      <div>
+                        <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                          Paid Out
+                        </div>
+                        <div className="num font-bold text-sm mt-0.5" style={{ color: 'var(--rose)' }}>
+                          {inr(group.totalOut)}
+                        </div>
+                      </div>
+                      <div className="border-x border-[var(--border)]">
+                        <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                          Got In
+                        </div>
+                        <div className="num font-bold text-sm mt-0.5" style={{ color: 'var(--emerald)' }}>
+                          {inr(group.totalIn)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                          Net
+                        </div>
+                        <div
+                          className="num font-bold text-sm mt-0.5"
+                          style={{
+                            color: settled
+                              ? 'var(--emerald)'
+                              : group.net > 0
+                              ? 'var(--emerald)'
+                              : 'var(--rose)',
+                          }}
+                        >
+                          {settled
+                            ? 'Settled'
+                            : group.net > 0
+                            ? `+${inr(group.net)}`
+                            : `-${inr(Math.abs(group.net))}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => openCreateSheet('party', group.name)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-foreground)] hover:underline"
+                      >
+                        <UserPlus size={13} />
+                        <span>Add Account</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCatKey(group.key);
+                          setCopiedCatKey(null);
+                          setSubView('accounts');
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--muted)] text-[var(--foreground)] hover:opacity-90 transition-opacity"
+                      >
+                        <Users size={12} />
+                        <span>View Accounts ({group.parties.length})</span>
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* Summary Cards: You'll Get vs You Owe */}
       <div className="grid grid-cols-2 gap-2.5">
@@ -234,11 +459,11 @@ export default function LoansView({
         </span>
       </Button>
 
-      {/* Category Filter Chips — How you classify & treat different parties */}
+      {/* Group Filter Chips — How you classify & treat different parties */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-            Filter by Category
+            Filter by Group
           </span>
           <Button
             variant="outline"
@@ -246,7 +471,7 @@ export default function LoansView({
             onClick={() => openCreateSheet('category')}
           >
             <Plus size={12} />
-            <span>New Category</span>
+            <span>New Group</span>
           </Button>
         </div>
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
@@ -254,7 +479,7 @@ export default function LoansView({
             type="button"
             onClick={() => {
               setSelectedCatKey('all');
-              setCopiedCat(false);
+              setCopiedCatKey(null);
             }}
             className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
               !activeCategory
@@ -282,7 +507,7 @@ export default function LoansView({
                 type="button"
                 onClick={() => {
                   setSelectedCatKey(cat.key);
-                  setCopiedCat(false);
+                  setCopiedCatKey(null);
                 }}
                 className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
                   isSelected
@@ -342,19 +567,19 @@ export default function LoansView({
                 onClick={() => copyCategorySummary(activeCategory)}
                 className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
               >
-                {copiedCat ? (
+                {copiedCatKey === activeCategory.key ? (
                   <CheckCheck size={12} className="text-[var(--emerald)]" />
                 ) : (
                   <Copy size={12} />
                 )}
-                <span>{copiedCat ? 'Copied' : 'Copy'}</span>
+                <span>{copiedCatKey === activeCategory.key ? 'Copied' : 'Copy'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCategoryToDelete(activeCategory)}
-                title={`Delete Category ${activeCategory.name}`}
-                aria-label={`Delete Category ${activeCategory.name}`}
+                title={`Delete Group ${activeCategory.name}`}
+                aria-label={`Delete Group ${activeCategory.name}`}
                 className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] transition-colors"
               >
                 <Trash2 size={12} />
@@ -418,7 +643,7 @@ export default function LoansView({
             placeholder={
               activeCategory
                 ? `Search accounts in ${activeCategory.name}...`
-                : 'Search account, category, or phone...'
+                : 'Search account, group, or phone...'
             }
             className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
           />
@@ -464,7 +689,7 @@ export default function LoansView({
         <EmptyState
           icon={<Search size={20} />}
           title="No matching accounts"
-          description="Try a different account name, category, or phone number."
+          description="Try a different account name, group, or phone number."
           action={
             <Button variant="outline" size="sm" onClick={() => setSearch('')}>
               Clear search
@@ -569,8 +794,10 @@ export default function LoansView({
           })}
         </div>
       )}
+        </>
+      )}
 
-      {/* Create / Edit Category or Account Sheet */}
+      {/* Create / Edit Group or Account Sheet */}
       <AddPartySheet
         open={addSheetOpen}
         initialMode={addMode}
@@ -622,20 +849,20 @@ export default function LoansView({
         }}
       />
 
-      {/* Delete Category Confirmation Dialog */}
+      {/* Delete Group Confirmation Dialog */}
       <ConfirmDialog
         open={Boolean(categoryToDelete)}
-        title={categoryToDelete ? `Delete "${categoryToDelete.name}"?` : 'Delete Category?'}
+        title={categoryToDelete ? `Delete "${categoryToDelete.name}"?` : 'Delete Group?'}
         description={
           categoryToDelete && categoryToDelete.parties.length > 0
-            ? `This will permanently delete the "${categoryToDelete.name}" category along with its ${
+            ? `This will permanently delete the "${categoryToDelete.name}" group along with its ${
                 categoryToDelete.parties.length
               } ${categoryToDelete.parties.length === 1 ? 'account' : 'accounts'} and ${
                 categoryToDelete.count
               } ${categoryToDelete.count === 1 ? 'entry' : 'entries'}. This action cannot be undone.`
-            : `This will remove the "${categoryToDelete?.name ?? ''}" category. This action cannot be undone.`
+            : `This will remove the "${categoryToDelete?.name ?? ''}" group. This action cannot be undone.`
         }
-        confirmLabel="Delete Category"
+        confirmLabel="Delete Group"
         onCancel={() => setCategoryToDelete(null)}
         onConfirm={() => {
           if (!categoryToDelete) return;
@@ -694,7 +921,7 @@ function PartyLedger({
     <div className="p-3.5 border-t border-[var(--border)] bg-[var(--background)]/45 space-y-2.5">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-          Category: <strong className="text-[var(--foreground)]">{party.category}</strong>
+          Group: <strong className="text-[var(--foreground)]">{party.category}</strong>
         </span>
 
         <div className="flex items-center gap-1.5">

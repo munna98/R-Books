@@ -114,7 +114,7 @@ export default function TransactionDetailSheet({
             />
             <DetailRow
               icon={<FolderKanban size={15} />}
-              label="Category"
+              label="Group"
               value={<Badge variant="accent">{entry.category || 'General'}</Badge>}
             />
             <DetailRow

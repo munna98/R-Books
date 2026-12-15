@@ -251,7 +251,7 @@ function renderPartyPageCanvas(
     ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
     ctx.fillText(truncateText(ctx, party.name, contentW - 210), pad + 16, y + 28);
 
-    const metaParts = [`Category: ${party.category}`];
+    const metaParts = [`Group: ${party.category}`];
     if (party.phone) metaParts.push(`Phone: ${party.phone}`);
     metaParts.push(`${party.count} ${party.count === 1 ? 'entry' : 'entries'}`);
     ctx.fillStyle = '#64748B';

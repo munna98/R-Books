@@ -26,8 +26,8 @@ export default function QuickGuideSheet({
           <FolderKanban size={18} />
         </div>
       ),
-      title: '2. Track Accounts & Group by Category',
-      desc: 'Open the Accounts tab to see who owes you or whom you owe. Use Categories (like Customers, Suppliers, Staff, Expenses) to filter and organize how you treat different accounts.',
+      title: '2. Track Accounts & Organize by Group',
+      desc: 'Open the Accounts tab to see who owes you or whom you owe. Use Groups (like Customers, Suppliers, Staff, Expenses) to organize and filter how you treat different accounts.',
     },
     {
       icon: (
@@ -48,7 +48,7 @@ export default function QuickGuideSheet({
         </div>
       ),
       title: '4. Share Statements & Check Reports',
-      desc: 'In Statements, filter by date, category, account, or payment mode and export an Excel/CSV file or a clean image/PDF for WhatsApp.',
+      desc: 'In Statements, filter by date, group, account, or payment mode and export an Excel/CSV file or a clean image/PDF for WhatsApp.',
     },
   ];
 

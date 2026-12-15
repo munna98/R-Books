@@ -374,7 +374,7 @@ function AddEntrySheetForm({
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <label className="text-xs font-semibold text-[var(--foreground)]">
-            Category (Group)
+            Group
           </label>
           <span className="text-[11px] text-[var(--muted-foreground)]">
             Optional filter for account
@@ -463,7 +463,7 @@ function AddEntrySheetForm({
           </label>
           {resolvedCategory && (
             <span className="text-[11px] font-medium text-[var(--accent-foreground)]">
-              Category: {resolvedCategory}
+              Group: {resolvedCategory}
             </span>
           )}
         </div>

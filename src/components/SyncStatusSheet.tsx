@@ -57,7 +57,7 @@ export default function SyncStatusSheet({
             </div>
             <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0 leading-relaxed">
               {isConnected
-                ? `Synced ${entries.length} entries across ${parties.length} accounts and ${categories.length} categories.`
+                ? `Synced ${entries.length} entries across ${parties.length} accounts and ${categories.length} groups.`
                 : isError
                 ? 'Supabase keys are present, but loading from the database returned an error. Showing cached device data.'
                 : 'Supabase environment variables were not available when this build was created.'}

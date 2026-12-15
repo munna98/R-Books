@@ -224,10 +224,10 @@ export default function StatementsView({
 
   const categoryPillLabel =
     filters.categories.length === 0
-      ? 'All Categories'
+      ? 'All Groups'
       : filters.categories.length === 1
       ? filters.categories[0]
-      : `${filters.categories.length} Categories`;
+      : `${filters.categories.length} Groups`;
 
   const hasAmountFilter =
     filters.minAmount.trim() !== '' || filters.maxAmount.trim() !== '';
@@ -235,7 +235,7 @@ export default function StatementsView({
   function handleDownloadCSV() {
     const headers = [
       'Date',
-      'Category',
+      'Group',
       'Account',
       'Payment Mode',
       'Type',
@@ -373,7 +373,7 @@ export default function StatementsView({
         <input
           value={filters.search}
           onChange={e => updateFilters({ search: e.target.value })}
-          placeholder="Search account, category, note, or amount..."
+          placeholder="Search account, group, note, or amount..."
           className="w-full h-9 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs sm:text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
         />
         {filters.search && (
@@ -449,7 +449,7 @@ export default function StatementsView({
                 e.stopPropagation();
                 handleToggleCategory('all');
               }}
-              aria-label="Clear category filter"
+              aria-label="Clear group filter"
               className="ml-0.5 inline-flex items-center"
             >
               <X size={12} />
@@ -899,12 +899,12 @@ export default function StatementsView({
         )}
       </Sheet>
 
-      {/* 2. Individual Category Picker (Supports multi-select) */}
+      {/* 2. Individual Group Picker (Supports multi-select) */}
       <Sheet
         open={activePicker === 'category'}
         onClose={() => setActivePicker(null)}
-        title="Filter by Category"
-        description="Select one or more categories"
+        title="Filter by Group"
+        description="Select one or more groups"
       >
         <div className="space-y-3">
           <div className="space-y-1.5 max-h-72 overflow-y-auto">
@@ -920,7 +920,7 @@ export default function StatementsView({
                   : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
               }`}
             >
-              <span>All Categories</span>
+              <span>All Groups</span>
               {filters.categories.length === 0 && <Check size={15} strokeWidth={2.5} />}
             </button>
 
@@ -976,7 +976,7 @@ export default function StatementsView({
             ? 'Select a ledger account'
             : filters.categories.length === 1
             ? `Showing accounts in ${filters.categories[0]}`
-            : 'Showing accounts in selected categories'
+            : 'Showing accounts in selected groups'
         }
       >
         <div className="space-y-3">
@@ -988,7 +988,7 @@ export default function StatementsView({
             <input
               value={accountSearch}
               onChange={e => setAccountSearch(e.target.value)}
-              placeholder="Search account, category, or phone..."
+              placeholder="Search account, group, or phone..."
               autoFocus
               className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--background)] border border-[var(--input)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
             />

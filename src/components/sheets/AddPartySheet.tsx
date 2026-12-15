@@ -53,14 +53,14 @@ export default function AddPartySheet({
           ? 'Edit Account'
           : effectiveMode === 'party'
           ? 'New Account'
-          : 'New Category'
+          : 'New Group'
       }
       description={
         editParty
-          ? 'Update account name, category, or phone number'
+          ? 'Update account name, group, or phone number'
           : effectiveMode === 'party'
           ? 'Add a person, customer, supplier, or ledger account to track'
-          : 'Categories classify how you group and treat different accounts'
+          : 'Groups organize and classify how you treat different accounts'
       }
     >
       <AddPartySheetForm
@@ -165,7 +165,7 @@ function AddPartySheetForm({
         return;
       }
       if (!resolvedCategoryName) {
-        setErrorMsg('Please select or enter a Category.');
+        setErrorMsg('Please select or enter a Group.');
         return;
       }
 
@@ -184,12 +184,12 @@ function AddPartySheetForm({
       }
     } else {
       if (!trimmed) {
-        setErrorMsg('Category name is required.');
+        setErrorMsg('Group name is required.');
         return;
       }
       const duplicateCat = categories.some(c => c.key === trimmed.toLowerCase());
       if (duplicateCat) {
-        setErrorMsg(`Category "${trimmed}" already exists.`);
+        setErrorMsg(`Group "${trimmed}" already exists.`);
         return;
       }
     }
@@ -241,7 +241,7 @@ function AddPartySheetForm({
       {/* Name Input (Primary) */}
       <div>
         <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
-          {isPartyMode ? 'Account Name *' : 'Category Name *'}
+          {isPartyMode ? 'Account Name *' : 'Group Name *'}
         </label>
         <div
           className={`flex items-center bg-[var(--background)] rounded-xl px-3 border transition-colors ${
@@ -283,7 +283,7 @@ function AddPartySheetForm({
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-xs font-semibold text-[var(--foreground)]">
-              Account Category
+              Account Group
             </label>
             <span className="text-[11px] text-[var(--muted-foreground)]">
               How you classify this account
@@ -339,7 +339,7 @@ function AddPartySheetForm({
                 setInlineCatName(e.target.value);
                 setErrorMsg('');
               }}
-              placeholder="New category name (e.g. Customers, Staff)"
+              placeholder="New group name (e.g. Customers, Staff)"
               autoFocus
               className="w-full mt-2 bg-[var(--background)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
             />
@@ -449,7 +449,7 @@ function AddPartySheetForm({
           ? 'Save Changes'
           : isPartyMode
           ? 'Create Account'
-          : 'Create Category'}
+          : 'Create Group'}
       </PrimaryBtn>
     </div>
   );

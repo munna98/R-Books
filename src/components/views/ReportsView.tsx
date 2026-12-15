@@ -158,7 +158,7 @@ export default function ReportsView() {
                     : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
                 }`}
               >
-                {cat === 'all' ? 'All Categories' : cat}
+                {cat === 'all' ? 'All Groups' : cat}
               </button>
             );
           })}
@@ -269,8 +269,8 @@ export default function ReportsView() {
           value={groupBy}
           onChange={setGroupBy}
           options={[
-            { v: 'category', label: 'Group by Category' },
-            { v: 'party', label: 'Group by Account' },
+            { v: 'category', label: 'By Group' },
+            { v: 'party', label: 'By Account' },
           ]}
         />
       </div>
