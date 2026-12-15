@@ -27,6 +27,7 @@ import {
 } from '@/lib/store';
 import { DangerBtn, PrimaryBtn, Sheet } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
+import QuickAddEntryWizard from '@/components/sheets/QuickAddEntryWizard';
 import ReceiptViewerModal, { useEntryReceiptUrl } from '@/components/ReceiptViewerModal';
 import type { Entry, EntryType } from '@/lib/types';
 
@@ -70,15 +71,25 @@ export default function AddEntrySheet({
             : 'Log money received or paid in seconds'
         }
       >
-        <AddEntrySheetForm
-          key={formKey}
-          initialType={initialType}
-          initialCategory={initialCategory}
-          initialParty={initialParty}
-          editEntry={editEntry}
-          onPreviewReceipt={(file, entry) => setPreviewState({ file, entry })}
-          onClose={handleSheetClose}
-        />
+        {editEntry ? (
+          <AddEntrySheetForm
+            key={formKey}
+            initialType={initialType}
+            initialCategory={initialCategory}
+            initialParty={initialParty}
+            editEntry={editEntry}
+            onPreviewReceipt={(file, entry) => setPreviewState({ file, entry })}
+            onClose={handleSheetClose}
+          />
+        ) : (
+          <QuickAddEntryWizard
+            key={formKey}
+            initialType={initialType}
+            initialCategory={initialCategory}
+            initialParty={initialParty}
+            onClose={handleSheetClose}
+          />
+        )}
       </Sheet>
 
       <ReceiptViewerModal
