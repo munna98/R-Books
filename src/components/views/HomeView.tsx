@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
-import { formatDDMMYYYY, inr } from '@/lib/store';
+import { computeReceivablesPayables, formatDDMMYYYY, inr } from '@/lib/store';
 import { Badge, Button, Card, EmptyState } from '@/components/ui';
 import type { Entry, EntryType } from '@/lib/types';
 
@@ -35,6 +35,7 @@ export default function HomeView({
 }) {
   const {
     entries,
+    parties,
     totalBalance,
     totalIn,
     totalOut,
@@ -43,6 +44,11 @@ export default function HomeView({
   } = useKhata();
 
   const [hideBalances, setHideBalances] = useState(false);
+
+  const { receivable, payable } = useMemo(
+    () => computeReceivablesPayables(parties),
+    [parties]
+  );
 
   const recentEntries = useMemo(() => {
     return [...entries]
@@ -217,31 +223,70 @@ export default function HomeView({
           }
         />
       ) : (
-        /* Recent Transactions */
-        <div className="space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-bold text-[var(--foreground)]">
-              Recent Transactions
-            </span>
-            <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-              {entries.length > RECENT_LIMIT
-                ? `Latest ${RECENT_LIMIT} of ${entries.length}`
-                : `${recentEntries.length} ${recentEntries.length === 1 ? 'entry' : 'entries'}`}
-            </span>
+        <div className="space-y-4">
+          {/* Summary Cards: You'll Get vs You Owe */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Card className="p-3.5">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-medium text-[var(--muted-foreground)]">
+                  You&apos;ll Get
+                </span>
+                <span className="w-6 h-6 rounded-lg bg-[var(--emerald-soft)] text-[var(--emerald)] grid place-items-center">
+                  <ArrowDownLeft size={14} />
+                </span>
+              </div>
+              <div className="num text-lg font-bold" style={{ color: 'var(--emerald)' }}>
+                {mask(inr(receivable))}
+              </div>
+              <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
+                Owed to you
+              </div>
+            </Card>
+
+            <Card className="p-3.5">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-medium text-[var(--muted-foreground)]">
+                  You Owe
+                </span>
+                <span className="w-6 h-6 rounded-lg bg-[var(--rose-soft)] text-[var(--rose)] grid place-items-center">
+                  <ArrowUpRight size={14} />
+                </span>
+              </div>
+              <div className="num text-lg font-bold" style={{ color: 'var(--rose)' }}>
+                {mask(inr(payable))}
+              </div>
+              <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
+                Pending to pay back
+              </div>
+            </Card>
           </div>
 
-          <Card>
-            {recentEntries.map((e, idx) => (
-              <TransactionRow
-                key={e.id}
-                entry={e}
-                isLast={idx === recentEntries.length - 1}
-                showDate
-                onSelect={handleEntryClick}
-                onViewReceipt={onViewReceipt}
-              />
-            ))}
-          </Card>
+          {/* Recent Transactions */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-bold text-[var(--foreground)]">
+                Recent Transactions
+              </span>
+              <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                {entries.length > RECENT_LIMIT
+                  ? `Latest ${RECENT_LIMIT} of ${entries.length}`
+                  : `${recentEntries.length} ${recentEntries.length === 1 ? 'entry' : 'entries'}`}
+              </span>
+            </div>
+
+            <Card>
+              {recentEntries.map((e, idx) => (
+                <TransactionRow
+                  key={e.id}
+                  entry={e}
+                  isLast={idx === recentEntries.length - 1}
+                  showDate
+                  onSelect={handleEntryClick}
+                  onViewReceipt={onViewReceipt}
+                />
+              ))}
+            </Card>
+          </div>
         </div>
       )}
     </div>

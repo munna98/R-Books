@@ -22,15 +22,11 @@ import {
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
-import { formatDDMMYYYY, inr } from '@/lib/store';
+import { formatDDMMYYYY, inr, isOwnerParty } from '@/lib/store';
 import { sharePartyPdfToWhatsApp } from '@/lib/partyPdf';
 import { Badge, Button, Card, ConfirmPage, EmptyState, Seg } from '@/components/ui';
 import AddPartyPage, { type LedgerCreateMode } from '@/components/pages/AddPartyPage';
 import type { CategorySummary, Entry, EntryType, PartySummary } from '@/lib/types';
-
-function isOwnerParty(partyKey: string): boolean {
-  return partyKey.includes('owner') || partyKey.includes('myself');
-}
 
 function formatNetLabel(netVal: number, isOwner: boolean): string {
   if (Math.abs(netVal) < 0.005) return 'Settled';
@@ -94,17 +90,6 @@ export default function LoansView({
       );
     });
   }, [activeCategory, parties]);
-
-  // Exclude Owner/Myself parties from receivables/payables totals
-  const nonOwnerParties = scopedParties.filter(p => !isOwnerParty(p.key));
-
-  const rec = nonOwnerParties
-    .filter(p => p.net > 0.004)
-    .reduce((n, p) => n + p.net, 0);
-
-  const pay = nonOwnerParties
-    .filter(p => p.net < -0.004)
-    .reduce((n, p) => n - p.net, 0);
 
   const q = search.trim().toLowerCase();
   const filteredParties = useMemo(() => {
@@ -410,43 +395,6 @@ export default function LoansView({
         </div>
       ) : (
         <>
-
-      {/* Summary Cards: You'll Get vs You Owe */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <Card className="p-3.5">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-xs font-medium text-[var(--muted-foreground)]">
-              You&apos;ll Get
-            </span>
-            <span className="w-6 h-6 rounded-lg bg-[var(--emerald-soft)] text-[var(--emerald)] grid place-items-center">
-              <ArrowDownLeft size={14} />
-            </span>
-          </div>
-          <div className="num text-lg font-bold" style={{ color: 'var(--emerald)' }}>
-            {inr(rec)}
-          </div>
-          <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
-            {activeCategory ? `In ${activeCategory.name}` : 'Owed to you'}
-          </div>
-        </Card>
-
-        <Card className="p-3.5">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-xs font-medium text-[var(--muted-foreground)]">
-              You Owe
-            </span>
-            <span className="w-6 h-6 rounded-lg bg-[var(--rose-soft)] text-[var(--rose)] grid place-items-center">
-              <ArrowUpRight size={14} />
-            </span>
-          </div>
-          <div className="num text-lg font-bold" style={{ color: 'var(--rose)' }}>
-            {inr(pay)}
-          </div>
-          <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
-            {activeCategory ? `In ${activeCategory.name}` : 'Pending to pay back'}
-          </div>
-        </Card>
-      </div>
 
       {/* Primary Action: Add New Account (Categories are secondary tags/filters) */}
       <Button

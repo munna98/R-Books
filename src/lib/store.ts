@@ -52,6 +52,27 @@ export function inr(n: number): string {
   return '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
 
+export function isOwnerParty(partyKey: string): boolean {
+  return partyKey.includes('owner') || partyKey.includes('myself');
+}
+
+/**
+ * Sum receivables ("You'll Get") and payables ("You Owe") across non-owner parties.
+ */
+export function computeReceivablesPayables(parties: PartySummary[]): {
+  receivable: number;
+  payable: number;
+} {
+  let receivable = 0;
+  let payable = 0;
+  for (const p of parties) {
+    if (isOwnerParty(p.key)) continue;
+    if (p.net > 0.004) receivable += p.net;
+    else if (p.net < -0.004) payable -= p.net;
+  }
+  return { receivable, payable };
+}
+
 /** Strip non-numeric characters and keep at most one decimal point. */
 export function sanitizeAmountInput(raw: string): string {
   const cleaned = raw.replace(/[^0-9.]/g, '');
