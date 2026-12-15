@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Banknote,
+  ChevronRight,
   ImagePlus,
   Landmark,
   Loader2,
@@ -13,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  User,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import {
@@ -28,7 +30,7 @@ import {
   sanitizeAmountInput,
 } from '@/lib/store';
 import { Badge, DangerBtn, PrimaryBtn, SubPage } from '@/components/ui';
-import PartyCombobox from '@/components/PartyCombobox';
+import AccountPickerPage from '@/components/pages/AccountPickerPage';
 import ReceiptViewerPage, { useEntryReceiptUrl } from '@/components/ReceiptViewerPage';
 import type { Entry, EntryType } from '@/lib/types';
 
@@ -107,6 +109,7 @@ function AddEntryPageForm({
   } = useKhata();
 
   const [step, setStep] = useState<1 | 2>(1);
+  const [accountPickerOpen, setAccountPickerOpen] = useState(false);
   const [type, setType] = useState<EntryType>(editEntry ? editEntry.type : initialType);
   const [amount, setAmount] = useState(editEntry ? String(editEntry.amount) : '');
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -296,7 +299,9 @@ function AddEntryPageForm({
   }
 
   const handleBack = () => {
-    if (step === 2) {
+    if (accountPickerOpen) {
+      setAccountPickerOpen(false);
+    } else if (step === 2) {
       setStep(1);
     } else {
       onClose();
@@ -304,6 +309,7 @@ function AddEntryPageForm({
   };
 
   return (
+    <>
     <SubPage
       open
       onClose={handleBack}
@@ -431,17 +437,34 @@ function AddEntryPageForm({
                   </span>
                 )}
               </div>
-              <PartyCombobox
-                value={party}
-                selectedCategory={category}
-                onChange={handlePartyChange}
-                parties={parties}
-                placeholder={
-                  category.trim()
-                    ? `Select or type account in ${category.trim()}...`
-                    : 'Search or type a new account name...'
-                }
-              />
+              <button
+                type="button"
+                onClick={() => setAccountPickerOpen(true)}
+                className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-[var(--card)] border border-[var(--input)] hover:border-[var(--ring)] text-left transition-colors focus-ring"
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-8 h-8 rounded-lg bg-[var(--muted)] grid place-items-center shrink-0 text-[var(--muted-foreground)]">
+                    <User size={16} />
+                  </div>
+                  {party.trim() ? (
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-[var(--foreground)] truncate">
+                        {party.trim()}
+                      </div>
+                      {resolvedCategory && (
+                        <div className="text-[11px] text-[var(--muted-foreground)] truncate">
+                          {resolvedCategory}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-sm text-[var(--muted-foreground)] truncate">
+                      Select or add an account...
+                    </span>
+                  )}
+                </div>
+                <ChevronRight size={16} className="text-[var(--muted-foreground)] shrink-0" />
+              </button>
             </div>
 
             <div>
@@ -759,5 +782,16 @@ function AddEntryPageForm({
         </div>
       )}
     </SubPage>
+
+    <AccountPickerPage
+      open={accountPickerOpen}
+      value={party}
+      selectedCategory={category}
+      categories={allCategoryNames}
+      parties={parties}
+      onSelect={handlePartyChange}
+      onClose={() => setAccountPickerOpen(false)}
+    />
+    </>
   );
 }
