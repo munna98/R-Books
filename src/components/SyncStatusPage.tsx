@@ -3,9 +3,9 @@
 import { AlertTriangle, CheckCircle2, Cloud, CloudOff, HardDrive, RefreshCw } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { isSupabaseConfigured } from '@/lib/supabase';
-import { Button, PrimaryBtn, Sheet } from '@/components/ui';
+import { Button, PrimaryBtn, SubPage } from '@/components/ui';
 
-export default function SyncStatusSheet({
+export default function SyncStatusPage({
   open,
   onClose,
 }: {
@@ -19,7 +19,7 @@ export default function SyncStatusSheet({
   const isConnecting = backendStatus === 'connecting';
 
   return (
-    <Sheet
+    <SubPage
       open={open}
       onClose={onClose}
       title="Supabase Cloud Sync"
@@ -33,7 +33,7 @@ export default function SyncStatusSheet({
               ? 'bg-[var(--emerald-soft)] border-[var(--emerald-border)]'
               : isError
               ? 'bg-[var(--rose-soft)] border-[var(--rose-border)]'
-              : 'bg-[var(--background)] border-[var(--border)]'
+              : 'bg-[var(--card)] border-[var(--border)]'
           }`}
         >
           <div className="mt-0.5 shrink-0">
@@ -66,7 +66,7 @@ export default function SyncStatusSheet({
         </div>
 
         {/* Diagnostic Details */}
-        <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
+        <div className="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
           <div className="flex items-center justify-between">
             <span className="text-[var(--muted-foreground)]">Build-time Env Keys</span>
             <span
@@ -83,7 +83,7 @@ export default function SyncStatusSheet({
                 <AlertTriangle size={12} />
                 <span>Details</span>
               </div>
-              <div className="font-mono text-[11px] text-[var(--foreground)] break-words bg-[var(--card)] border border-[var(--border)] rounded-lg p-2">
+              <div className="font-mono text-[11px] text-[var(--foreground)] break-words bg-[var(--background)] border border-[var(--border)] rounded-lg p-2">
                 {backendError}
               </div>
             </div>
@@ -139,6 +139,6 @@ export default function SyncStatusSheet({
           </PrimaryBtn>
         </div>
       </div>
-    </Sheet>
+    </SubPage>
   );
 }

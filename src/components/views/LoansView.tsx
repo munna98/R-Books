@@ -24,8 +24,8 @@ import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
 import { formatDDMMYYYY, inr } from '@/lib/store';
 import { sharePartyPdfToWhatsApp } from '@/lib/partyPdf';
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Seg } from '@/components/ui';
-import AddPartySheet, { type LedgerCreateMode } from '@/components/sheets/AddPartySheet';
+import { Badge, Button, Card, ConfirmPage, EmptyState, Seg } from '@/components/ui';
+import AddPartyPage, { type LedgerCreateMode } from '@/components/pages/AddPartyPage';
 import type { CategorySummary, Entry, EntryType, PartySummary } from '@/lib/types';
 
 function isOwnerParty(partyKey: string): boolean {
@@ -799,8 +799,8 @@ export default function LoansView({
         </>
       )}
 
-      {/* Create / Edit Group or Account Sheet */}
-      <AddPartySheet
+      {/* Create / Edit Group or Account Page */}
+      <AddPartyPage
         open={addSheetOpen}
         initialMode={addMode}
         initialCategory={addInitialCategory}
@@ -818,8 +818,8 @@ export default function LoansView({
         }}
       />
 
-      {/* Delete Account Confirmation / Blocked Notice Dialog */}
-      <ConfirmDialog
+      {/* Delete Account Confirmation / Blocked Notice Page */}
+      <ConfirmPage
         open={Boolean(partyToDelete)}
         title={
           partyToDelete && partyToDelete.count > 0
@@ -851,8 +851,8 @@ export default function LoansView({
         }}
       />
 
-      {/* Delete Group Confirmation Dialog */}
-      <ConfirmDialog
+      {/* Delete Group Confirmation Page */}
+      <ConfirmPage
         open={Boolean(categoryToDelete)}
         title={categoryToDelete ? `Delete "${categoryToDelete.name}"?` : 'Delete Group?'}
         description={

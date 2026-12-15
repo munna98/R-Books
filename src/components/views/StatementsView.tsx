@@ -41,7 +41,7 @@ import {
   type StatementSort,
   type TypeFilter,
 } from '@/lib/statementFilters';
-import { Badge, Button, Card, EmptyState, PrimaryBtn, Sheet } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, PrimaryBtn, SubPage } from '@/components/ui';
 import type { Entry } from '@/lib/types';
 
 type ActiveFilterPicker =
@@ -819,7 +819,7 @@ export default function StatementsView({
       )}
 
       {/* 1. Individual Date Range Picker */}
-      <Sheet
+      <SubPage
         open={activePicker === 'date'}
         onClose={() => setActivePicker(null)}
         title="Date Range"
@@ -897,10 +897,10 @@ export default function StatementsView({
             </PrimaryBtn>
           </div>
         )}
-      </Sheet>
+      </SubPage>
 
       {/* 2. Individual Group Picker (Supports multi-select) */}
-      <Sheet
+      <SubPage
         open={activePicker === 'category'}
         onClose={() => setActivePicker(null)}
         title="Filter by Group"
@@ -964,10 +964,10 @@ export default function StatementsView({
             Done ({displayEntries.length} {displayEntries.length === 1 ? 'entry' : 'entries'})
           </PrimaryBtn>
         </div>
-      </Sheet>
+      </SubPage>
 
       {/* 3. Individual Account Picker */}
-      <Sheet
+      <SubPage
         open={activePicker === 'account'}
         onClose={() => setActivePicker(null)}
         title="Filter by Account"
@@ -1074,10 +1074,10 @@ export default function StatementsView({
             )}
           </div>
         </div>
-      </Sheet>
+      </SubPage>
 
       {/* 4. Individual Payment Mode Picker */}
-      <Sheet
+      <SubPage
         open={activePicker === 'mode'}
         onClose={() => setActivePicker(null)}
         title="Payment Mode"
@@ -1115,10 +1115,10 @@ export default function StatementsView({
             );
           })}
         </div>
-      </Sheet>
+      </SubPage>
 
       {/* 5. Individual Transaction Type Picker */}
-      <Sheet
+      <SubPage
         open={activePicker === 'type'}
         onClose={() => setActivePicker(null)}
         title="Transaction Type"
@@ -1160,10 +1160,10 @@ export default function StatementsView({
             );
           })}
         </div>
-      </Sheet>
+      </SubPage>
 
       {/* 6. Individual Receipt Attachment Picker */}
-      <Sheet
+      <SubPage
         open={activePicker === 'receipt'}
         onClose={() => setActivePicker(null)}
         title="Receipt Attachment"
@@ -1198,10 +1198,10 @@ export default function StatementsView({
             );
           })}
         </div>
-      </Sheet>
+      </SubPage>
 
       {/* 7. Individual Amount Range Picker */}
-      <Sheet
+      <SubPage
         open={activePicker === 'amount'}
         onClose={() => setActivePicker(null)}
         title="Amount Range (₹)"
@@ -1255,10 +1255,10 @@ export default function StatementsView({
             </PrimaryBtn>
           </div>
         </div>
-      </Sheet>
+      </SubPage>
 
       {/* 8. Individual Sort Order Picker */}
-      <Sheet
+      <SubPage
         open={activePicker === 'sort'}
         onClose={() => setActivePicker(null)}
         title="Sort Order"
@@ -1294,7 +1294,7 @@ export default function StatementsView({
             );
           })}
         </div>
-      </Sheet>
+      </SubPage>
     </div>
   );
 }

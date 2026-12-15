@@ -25,12 +25,12 @@ import {
   isoDate,
   sanitizeAmountInput,
 } from '@/lib/store';
-import { DangerBtn, PrimaryBtn, Sheet } from '@/components/ui';
+import { DangerBtn, PrimaryBtn, SubPage } from '@/components/ui';
 import PartyCombobox from '@/components/PartyCombobox';
-import ReceiptViewerModal, { useEntryReceiptUrl } from '@/components/ReceiptViewerModal';
+import ReceiptViewerPage, { useEntryReceiptUrl } from '@/components/ReceiptViewerPage';
 import type { Entry, EntryType } from '@/lib/types';
 
-export default function AddEntrySheet({
+export default function AddEntryPage({
   open,
   initialType = 'in',
   initialCategory = '',
@@ -53,16 +53,16 @@ export default function AddEntrySheet({
     file: File | null;
   } | null>(null);
 
-  function handleSheetClose() {
+  function handlePageClose() {
     setPreviewState(null);
     onClose();
   }
 
   return (
     <>
-      <Sheet
+      <SubPage
         open={open}
-        onClose={handleSheetClose}
+        onClose={handlePageClose}
         title={editEntry ? 'Edit Transaction' : 'Record Transaction'}
         description={
           editEntry
@@ -70,18 +70,18 @@ export default function AddEntrySheet({
             : 'Log money received or paid in seconds'
         }
       >
-        <AddEntrySheetForm
+        <AddEntryPageForm
           key={formKey}
           initialType={initialType}
           initialCategory={initialCategory}
           initialParty={initialParty}
           editEntry={editEntry}
           onPreviewReceipt={(file, entry) => setPreviewState({ file, entry })}
-          onClose={handleSheetClose}
+          onClose={handlePageClose}
         />
-      </Sheet>
+      </SubPage>
 
-      <ReceiptViewerModal
+      <ReceiptViewerPage
         entry={open && previewState ? previewState.entry : null}
         previewFile={open && previewState ? previewState.file : null}
         onClose={() => setPreviewState(null)}
@@ -90,7 +90,7 @@ export default function AddEntrySheet({
   );
 }
 
-function AddEntrySheetForm({
+function AddEntryPageForm({
   initialType,
   initialCategory,
   initialParty,
@@ -325,7 +325,7 @@ function AddEntrySheetForm({
       {/* Hero Amount Box */}
       <div
         onClick={() => amountInputRef.current?.focus()}
-        className={`rounded-2xl bg-[var(--background)] border p-4 text-center transition-colors cursor-text ${
+        className={`rounded-2xl bg-[var(--card)] border p-4 text-center transition-colors cursor-text ${
           type === 'in'
             ? 'border-[var(--emerald-border)] focus-within:border-[var(--emerald)]'
             : 'border-[var(--rose-border)] focus-within:border-[var(--rose)]'
@@ -391,7 +391,7 @@ function AddEntrySheetForm({
             className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
               !category.trim() && !creatingNewCategory
                 ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
             }`}
           >
             Any Group
@@ -409,7 +409,7 @@ function AddEntrySheetForm({
                 className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
                   isActive
                     ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                    : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                    : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
                 }`}
               >
                 {catName}
@@ -450,7 +450,7 @@ function AddEntrySheetForm({
             onChange={e => setCategory(e.target.value)}
             placeholder="e.g. Customers, Suppliers, Expenses"
             autoFocus={creatingNewCategory}
-            className="w-full mt-2 bg-[var(--background)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
+            className="w-full mt-2 bg-[var(--card)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
           />
         )}
       </div>
@@ -492,7 +492,7 @@ function AddEntrySheetForm({
             className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-sm font-semibold transition-all ${
               account === 'Cash'
                 ? 'bg-[var(--card)] border-[var(--ring)] text-[var(--foreground)] shadow-[var(--shadow-xs)]'
-                : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
             }`}
           >
             <Banknote size={16} />
@@ -504,7 +504,7 @@ function AddEntrySheetForm({
             className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-sm font-semibold transition-all ${
               account === 'Bank'
                 ? 'bg-[var(--card)] border-[var(--ring)] text-[var(--foreground)] shadow-[var(--shadow-xs)]'
-                : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
             }`}
           >
             <Landmark size={16} />
@@ -523,7 +523,7 @@ function AddEntrySheetForm({
             type="date"
             value={date}
             onChange={e => setDate(e.target.value)}
-            className="w-full min-w-0 h-10 bg-[var(--background)] border border-[var(--input)] rounded-xl px-3 text-xs font-semibold text-[var(--foreground)] outline-none focus:border-[var(--ring)] appearance-none"
+            className="w-full min-w-0 h-10 bg-[var(--card)] border border-[var(--input)] rounded-xl px-3 text-xs font-semibold text-[var(--foreground)] outline-none focus:border-[var(--ring)] appearance-none"
           />
         </div>
         <div className="min-w-0">
@@ -534,7 +534,7 @@ function AddEntrySheetForm({
             value={note}
             onChange={e => setNote(e.target.value)}
             placeholder="Bill no. or details..."
-            className="w-full min-w-0 h-10 bg-[var(--background)] border border-[var(--input)] rounded-xl px-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
+            className="w-full min-w-0 h-10 bg-[var(--card)] border border-[var(--input)] rounded-xl px-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
           />
         </div>
       </div>
@@ -563,7 +563,7 @@ function AddEntrySheetForm({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isSaving}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)] hover:border-[var(--ring)] hover:bg-[var(--muted)]/40 transition-colors text-left disabled:opacity-50"
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] hover:border-[var(--ring)] hover:bg-[var(--muted)]/40 transition-colors text-left disabled:opacity-50"
           >
             <div className="w-9 h-9 rounded-lg bg-[var(--muted)] grid place-items-center shrink-0 text-[var(--muted-foreground)]">
               <ImagePlus size={17} />
@@ -578,7 +578,7 @@ function AddEntrySheetForm({
             </div>
           </button>
         ) : (
-          <div className="flex items-center gap-3 p-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+          <div className="flex items-center gap-3 p-2.5 rounded-xl border border-[var(--border)] bg-[var(--card)]">
             <button
               type="button"
               onClick={() => onPreviewReceipt(receiptFile, editEntry || null)}
@@ -620,7 +620,7 @@ function AddEntrySheetForm({
                 disabled={isSaving}
                 title="Replace receipt"
                 aria-label="Replace receipt"
-                className="px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)] inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                className="px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)] inline-flex items-center gap-1 transition-colors disabled:opacity-50"
               >
                 <RefreshCw size={12} />
                 <span>Replace</span>

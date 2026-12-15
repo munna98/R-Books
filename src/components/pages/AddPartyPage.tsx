@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { ContactRound, FolderKanban, Phone, Plus, User } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
-import { PrimaryBtn, Sheet } from '@/components/ui';
+import { PrimaryBtn, SubPage } from '@/components/ui';
 import {
   DEFAULT_CATEGORY,
   formatIndianAmountInput,
@@ -21,7 +21,7 @@ import type { PartySummary } from '@/lib/types';
 
 export type LedgerCreateMode = 'category' | 'party';
 
-export default function AddPartySheet({
+export default function AddPartyPage({
   open,
   initialMode = 'party',
   initialCategory = '',
@@ -45,7 +45,7 @@ export default function AddPartySheet({
     : 'closed';
 
   return (
-    <Sheet
+    <SubPage
       open={open}
       onClose={onClose}
       title={
@@ -63,7 +63,7 @@ export default function AddPartySheet({
           : 'Groups organize and classify how you treat different accounts'
       }
     >
-      <AddPartySheetForm
+      <AddPartyPageForm
         key={formKey}
         mode={effectiveMode}
         initialCategory={initialCategory}
@@ -71,11 +71,11 @@ export default function AddPartySheet({
         onEdited={onEdited}
         onClose={onClose}
       />
-    </Sheet>
+    </SubPage>
   );
 }
 
-function AddPartySheetForm({
+function AddPartyPageForm({
   mode,
   initialCategory,
   editParty,
@@ -244,7 +244,7 @@ function AddPartySheetForm({
           {isPartyMode ? 'Account Name *' : 'Group Name *'}
         </label>
         <div
-          className={`flex items-center bg-[var(--background)] rounded-xl px-3 border transition-colors ${
+          className={`flex items-center bg-[var(--card)] rounded-xl px-3 border transition-colors ${
             errorMsg
               ? 'border-[var(--rose)]'
               : 'border-[var(--input)] focus-within:border-[var(--ring)]'
@@ -307,7 +307,7 @@ function AddPartySheetForm({
                   className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
                     isSelected
                       ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
                   }`}
                 >
                   {c.name}
@@ -341,7 +341,7 @@ function AddPartySheetForm({
               }}
               placeholder="New group name (e.g. Customers, Staff)"
               autoFocus
-              className="w-full mt-2 bg-[var(--background)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
+              className="w-full mt-2 bg-[var(--card)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
             />
           )}
         </div>
@@ -354,7 +354,7 @@ function AddPartySheetForm({
             <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
               Phone Number (Optional)
             </label>
-            <div className="flex items-center bg-[var(--background)] border border-[var(--input)] rounded-xl px-3 focus-within:border-[var(--ring)]">
+            <div className="flex items-center bg-[var(--card)] border border-[var(--input)] rounded-xl px-3 focus-within:border-[var(--ring)]">
               <Phone size={16} className="text-[var(--muted-foreground)] mr-2 shrink-0" />
               <input
                 type="tel"
@@ -393,7 +393,7 @@ function AddPartySheetForm({
           </div>
 
           {!isEditing && (
-            <div className="bg-[var(--background)] rounded-xl p-3.5 border border-[var(--border)] space-y-2">
+            <div className="bg-[var(--card)] rounded-xl p-3.5 border border-[var(--border)] space-y-2">
               <div>
                 <div className="text-xs font-semibold text-[var(--foreground)]">
                   Opening Balance (Optional)
@@ -408,7 +408,7 @@ function AddPartySheetForm({
                 value={formatIndianAmountInput(openingBalance)}
                 onChange={e => setOpeningBalance(sanitizeAmountInput(e.target.value))}
                 placeholder="₹ 0 (Leave blank if starting fresh)"
-                className="num w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+                className="num w-full bg-[var(--background)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
               />
 
               {parseFloat(openingBalance) > 0 && (
@@ -419,7 +419,7 @@ function AddPartySheetForm({
                     className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
                       balanceType === 'owe_you'
                         ? 'bg-[var(--emerald)] text-white border-[var(--emerald)]'
-                        : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]'
+                        : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)]'
                     }`}
                   >
                     They owe you
@@ -430,7 +430,7 @@ function AddPartySheetForm({
                     className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
                       balanceType === 'you_owe'
                         ? 'bg-[var(--rose)] text-white border-[var(--rose)]'
-                        : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]'
+                        : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)]'
                     }`}
                   >
                     You owe them

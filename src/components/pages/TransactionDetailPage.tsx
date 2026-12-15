@@ -18,10 +18,10 @@ import {
 import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
 import { formatDDMMYYYY, inr } from '@/lib/store';
-import { Badge, Button, Card, ConfirmDialog, Sheet } from '@/components/ui';
+import { Badge, Button, Card, ConfirmPage, SubPage } from '@/components/ui';
 import type { Entry } from '@/lib/types';
 
-export default function TransactionDetailSheet({
+export default function TransactionDetailPage({
   entry,
   onClose,
   onEdit,
@@ -55,7 +55,7 @@ export default function TransactionDetailSheet({
 
   return (
     <>
-      <Sheet
+      <SubPage
         open={!!entry}
         onClose={onClose}
         title="Transaction Details"
@@ -220,9 +220,9 @@ export default function TransactionDetailSheet({
             )}
           </div>
         </div>
-      </Sheet>
+      </SubPage>
 
-      <ConfirmDialog
+      <ConfirmPage
         open={confirmDelete}
         title="Delete this transaction?"
         description={`This will permanently remove the ${isIn ? 'Cash IN' : 'Cash OUT'} entry of ${inr(entry.amount)} for ${entry.party}.`}

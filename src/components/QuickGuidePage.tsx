@@ -1,9 +1,9 @@
 'use client';
 
 import { ArrowDownLeft, Banknote, FolderKanban, Landmark, ReceiptText, Sparkles } from 'lucide-react';
-import { PrimaryBtn, Sheet } from '@/components/ui';
+import { PrimaryBtn, SubPage } from '@/components/ui';
 
-export default function QuickGuideSheet({
+export default function QuickGuidePage({
   open,
   onClose,
 }: {
@@ -53,7 +53,7 @@ export default function QuickGuideSheet({
   ];
 
   return (
-    <Sheet
+    <SubPage
       open={open}
       onClose={onClose}
       title="How R Books works"
@@ -63,7 +63,7 @@ export default function QuickGuideSheet({
         {steps.map(step => (
           <div
             key={step.title}
-            className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]"
+            className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)]"
           >
             {step.icon}
             <div className="min-w-0">
@@ -84,6 +84,6 @@ export default function QuickGuideSheet({
       </div>
 
       <PrimaryBtn onClick={onClose}>Got it, let&apos;s go</PrimaryBtn>
-    </Sheet>
+    </SubPage>
   );
 }

@@ -8,11 +8,11 @@ import HomeView from '@/components/views/HomeView';
 import LoansView from '@/components/views/LoansView';
 import StatementsView from '@/components/views/StatementsView';
 import ReportsView from '@/components/views/ReportsView';
-import AddEntrySheet from '@/components/sheets/AddEntrySheet';
-import TransactionDetailSheet from '@/components/sheets/TransactionDetailSheet';
-import QuickGuideSheet from '@/components/QuickGuideSheet';
-import SyncStatusSheet from '@/components/SyncStatusSheet';
-import ReceiptViewerModal from '@/components/ReceiptViewerModal';
+import AddEntryPage from '@/components/pages/AddEntryPage';
+import TransactionDetailPage from '@/components/pages/TransactionDetailPage';
+import QuickGuidePage from '@/components/QuickGuidePage';
+import SyncStatusPage from '@/components/SyncStatusPage';
+import ReceiptViewerPage from '@/components/ReceiptViewerPage';
 import type { Entry, EntryType } from '@/lib/types';
 import {
   createDefaultStatementFilters,
@@ -175,7 +175,7 @@ export default function App() {
     setSheetType(type);
     setSheetCategory(category);
     setSheetParty(party);
-    setSheetOpen(true);
+    navigate({ sheetOpen: true });
   };
 
   const openEdit = (entry: Entry) => {
@@ -183,7 +183,7 @@ export default function App() {
     setSheetType(entry.type);
     setSheetCategory(entry.category);
     setSheetParty(entry.party);
-    setSheetOpen(true);
+    navigate({ sheetOpen: true });
   };
 
   if (!isLoaded) {
@@ -283,7 +283,7 @@ export default function App() {
           <LoansView
             openAdd={openAdd}
             openEdit={openEdit}
-            onViewReceipt={setReceiptEntry}
+            onViewReceipt={entry => navigate({ receiptEntry: entry })}
             onOpenStatement={(category, party) =>
               openStatement({
                 preset: 'all',
@@ -299,7 +299,7 @@ export default function App() {
             filters={statementFilters}
             onChangeFilters={setStatementFilters}
             openEdit={openEdit}
-            onViewReceipt={setReceiptEntry}
+            onViewReceipt={entry => navigate({ receiptEntry: entry })}
           />
         )}
         {view === 'reports' && <ReportsView />}
@@ -312,8 +312,8 @@ export default function App() {
         onFab={() => openAdd('in')}
       />
 
-      {/* Unified Entry Sheet (Cash IN / Cash OUT) */}
-      <AddEntrySheet
+      {/* Unified Entry Page (Cash IN / Cash OUT) */}
+      <AddEntryPage
         open={sheetOpen}
         initialType={sheetType}
         initialCategory={sheetCategory}
@@ -322,18 +322,18 @@ export default function App() {
         onClose={closeEntrySheet}
       />
 
-      {/* Beginner Quick Guide Sheet */}
-      <QuickGuideSheet open={guideOpen} onClose={closeGuide} />
+      {/* Beginner Quick Guide Page */}
+      <QuickGuidePage open={guideOpen} onClose={closeGuide} />
 
-      {/* Supabase Sync Status & Diagnostics Sheet */}
-      <SyncStatusSheet open={syncSheetOpen} onClose={closeSyncSheet} />
+      {/* Supabase Sync Status & Diagnostics Page */}
+      <SyncStatusPage open={syncSheetOpen} onClose={closeSyncSheet} />
 
-      {/* Transaction Detail Sheet */}
-      <TransactionDetailSheet
+      {/* Transaction Detail Page */}
+      <TransactionDetailPage
         entry={detailEntry}
         onClose={closeDetail}
         onEdit={openEdit}
-        onViewReceipt={setReceiptEntry}
+        onViewReceipt={entry => navigate({ receiptEntry: entry })}
         onViewStatement={(category, party) =>
           openStatement({
             preset: 'all',
@@ -344,8 +344,8 @@ export default function App() {
         }
       />
 
-      {/* Receipt Image Lightbox Modal */}
-      <ReceiptViewerModal entry={receiptEntry} onClose={closeReceipt} />
+      {/* Receipt Image Viewer Page */}
+      <ReceiptViewerPage entry={receiptEntry} onClose={closeReceipt} />
     </div>
   );
 }

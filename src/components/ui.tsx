@@ -1,7 +1,7 @@
 'use client';
 
 import { CSSProperties, ReactNode, useEffect } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 
 /** Reusable shadcn-style Card */
 export function Card({
@@ -329,27 +329,22 @@ export function ComboField({
   );
 }
 
-/** Grab handle for bottom sheets */
-export function GrabHandle() {
-  return (
-    <div className="flex justify-center pt-1 pb-2.5">
-      <div className="w-10 h-1 rounded-full bg-[var(--border)]" />
-    </div>
-  );
-}
-
-/** Bottom Sheet Drawer */
-export function Sheet({
+/** Full-screen Sub-Page (replaces modal/bottom-sheet overlays) */
+export function SubPage({
   open,
   onClose,
   title,
   description,
+  headerRight,
+  zIndex = 40,
   children,
 }: {
   open: boolean;
   onClose: () => void;
-  title?: string;
-  description?: string;
+  title?: ReactNode;
+  description?: ReactNode;
+  headerRight?: ReactNode;
+  zIndex?: number;
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -361,53 +356,51 @@ export function Sheet({
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, onClose]);
 
+  if (!open) return null;
+
   return (
-    <>
-      <div
-        onClick={onClose}
-        className={`fixed inset-0 bg-black/50 backdrop-blur-[3px] z-40 transition-opacity duration-200 ${
-          open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-        }`}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-hidden={!open}
-        className={`fixed left-0 right-0 bottom-0 max-w-[500px] mx-auto bg-[var(--card)] border-t border-x border-[var(--border)] rounded-t-3xl px-5 pt-2 z-50 max-h-[92dvh] overflow-y-auto overscroll-contain shadow-[var(--shadow-lg)] transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
-          open
-            ? 'translate-y-0 visible pointer-events-auto'
-            : 'translate-y-[105%] invisible pointer-events-none'
-        }`}
-        style={{ paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
+    <div
+      className="fixed inset-0 max-w-[500px] mx-auto bg-[var(--background)] md:border-x md:border-[var(--border)] flex flex-col"
+      style={{ zIndex }}
+    >
+      <header
+        className="sticky top-0 z-10 bg-[var(--background)]/90 backdrop-blur-md border-b border-[var(--border)] px-3 py-2.5 flex items-center justify-between gap-2 shrink-0"
+        style={{ paddingTop: 'calc(10px + env(safe-area-inset-top, 0px))' }}
       >
-        <GrabHandle />
-        {(title || description) && (
-          <div className="flex items-start justify-between gap-3 mb-4 pb-3 border-b border-[var(--border)]">
-            <div>
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back"
+            className="w-9 h-9 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors grid place-items-center shrink-0 focus-ring"
+          >
+            <ArrowLeft size={17} />
+          </button>
+          {(title || description) && (
+            <div className="min-w-0 flex-1">
               {title && (
-                <h3 className="text-base font-bold text-[var(--foreground)] m-0 leading-snug">
+                <h2 className="text-sm sm:text-[15px] font-bold text-[var(--foreground)] m-0 leading-snug truncate">
                   {title}
-                </h3>
+                </h2>
               )}
               {description && (
-                <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
+                <p className="text-[11px] text-[var(--muted-foreground)] mt-0.5 mb-0 truncate">
                   {description}
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] transition-colors shrink-0"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        )}
+          )}
+        </div>
+        {headerRight && <div className="shrink-0 flex items-center gap-1.5">{headerRight}</div>}
+      </header>
+
+      <div
+        className="flex-1 overflow-y-auto overscroll-contain px-4 py-4"
+        style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}
+      >
         {children}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -496,14 +489,15 @@ export function EmptyState({
   );
 }
 
-/** Shadcn-style AlertDialog / Confirmation modal */
-export function ConfirmDialog({
+/** Full-screen Confirmation Page (replaces AlertDialog / ConfirmDialog) */
+export function ConfirmPage({
   open,
   title,
   description,
   confirmLabel = 'Delete',
   cancelLabel = 'Cancel',
   hideConfirm = false,
+  zIndex = 50,
   onConfirm,
   onCancel,
 }: {
@@ -513,63 +507,52 @@ export function ConfirmDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   hideConfirm?: boolean;
+  zIndex?: number;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onCancel]);
-
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        onClick={onCancel}
-        className="fixed inset-0 bg-black/50 backdrop-blur-[3px]"
-      />
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        className="relative z-10 w-full max-w-[380px] rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 shadow-[var(--shadow-lg)] space-y-4"
-      >
-        <div className="flex items-start gap-3">
-          <div
-            className={`w-10 h-10 rounded-xl border grid place-items-center shrink-0 ${
-              hideConfirm
-                ? 'bg-[var(--amber-soft)] border-[var(--amber)]/30 text-[var(--amber)]'
-                : 'bg-[var(--rose-soft)] border-[var(--rose-border)] text-[var(--rose)]'
-            }`}
-          >
-            <AlertTriangle size={18} />
+    <SubPage
+      open={open}
+      onClose={onCancel}
+      title={hideConfirm ? 'Action Unavailable' : 'Confirm Action'}
+      zIndex={zIndex}
+    >
+      <div className="max-w-[420px] mx-auto pt-4 space-y-5">
+        <Card className="p-5 space-y-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              className={`w-11 h-11 rounded-xl border grid place-items-center shrink-0 ${
+                hideConfirm
+                  ? 'bg-[var(--amber-soft)] border-[var(--amber)]/30 text-[var(--amber)]'
+                  : 'bg-[var(--rose-soft)] border-[var(--rose-border)] text-[var(--rose)]'
+              }`}
+            >
+              <AlertTriangle size={20} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-base font-bold text-[var(--foreground)] m-0 leading-snug">
+                {title}
+              </h3>
+              <p className="text-xs sm:text-sm text-[var(--muted-foreground)] mt-1.5 mb-0 leading-relaxed">
+                {description}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h3 className="text-base font-bold text-[var(--foreground)] m-0 leading-snug">
-              {title}
-            </h3>
-            <p className="text-xs text-[var(--muted-foreground)] mt-1 mb-0 leading-relaxed">
-              {description}
-            </p>
-          </div>
-        </div>
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="outline" size="sm" onClick={onCancel}>
-            {cancelLabel}
-          </Button>
-          {!hideConfirm && (
-            <Button variant="expense" size="sm" onClick={onConfirm}>
-              {confirmLabel}
+          <div className="flex flex-col sm:flex-row sm:justify-end gap-2 pt-2">
+            <Button variant="outline" size="md" onClick={onCancel} className="w-full sm:w-auto">
+              {cancelLabel}
             </Button>
-          )}
-        </div>
+            {!hideConfirm && (
+              <Button variant="expense" size="md" onClick={onConfirm} className="w-full sm:w-auto">
+                {confirmLabel}
+              </Button>
+            )}
+          </div>
+        </Card>
       </div>
-    </div>
+    </SubPage>
   );
 }
 
