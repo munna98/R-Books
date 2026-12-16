@@ -260,7 +260,6 @@ function AddPartyPageForm({
           )}
           <input
             value={name}
-            autoFocus
             onChange={e => {
               setName(e.target.value);
               setErrorMsg('');
@@ -340,7 +339,6 @@ function AddPartyPageForm({
                 setErrorMsg('');
               }}
               placeholder="New group name (e.g. Customers, Staff)"
-              autoFocus
               className="w-full mt-2 bg-[var(--card)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
             />
           )}
