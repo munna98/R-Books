@@ -383,11 +383,6 @@ function AddPartyPageForm({
             {contactError && (
               <div className="text-xs text-[var(--rose)] mt-1">{contactError}</div>
             )}
-            {!supportsNativeContactPicker() && (
-              <div className="text-[11px] text-[var(--muted-foreground)] mt-1">
-                iPhone: share one contact as a vCard (.vcf), save it to Files, then select it here.
-              </div>
-            )}
           </div>
 
           {!isEditing && (
