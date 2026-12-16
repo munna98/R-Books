@@ -237,7 +237,7 @@ function AddPartyPageForm({
     (!isPartyMode || resolvedCategoryName.length > 0);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-2">
       {/* Name Input (Primary) */}
       <div>
         <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
