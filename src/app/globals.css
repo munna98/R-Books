@@ -209,6 +209,17 @@
   height: 0;
 }
 
+/* Sub-page headers: Safari already accounts for browser chrome in its viewport.
+   Add the top safe area only when the app is installed as a standalone PWA. */
+.subpage-header {
+  padding-top: 10px;
+}
+@media (display-mode: standalone) {
+  .subpage-header {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+}
+
 /* Safe area helpers */
 .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
