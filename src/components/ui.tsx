@@ -1,6 +1,6 @@
 'use client';
 
-import { CSSProperties, ReactNode, useEffect } from 'react';
+import { CSSProperties, ReactNode, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 
 /** Reusable shadcn-style Card */
@@ -329,6 +329,39 @@ export function ComboField({
   );
 }
 
+/** Track the visual viewport so fixed overlays stay aligned when the iOS keyboard opens/closes */
+function useVisualViewport(active: boolean) {
+  const [viewport, setViewport] = useState<{ top: number; height: number } | null>(null);
+
+  useEffect(() => {
+    if (!active || typeof window === 'undefined') return;
+
+    const vv = window.visualViewport;
+    const sync = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+      if (vv) {
+        setViewport({ top: vv.offsetTop, height: vv.height });
+      }
+    };
+
+    sync();
+    vv?.addEventListener('resize', sync);
+    vv?.addEventListener('scroll', sync);
+    window.addEventListener('scroll', sync, { passive: true });
+
+    return () => {
+      vv?.removeEventListener('resize', sync);
+      vv?.removeEventListener('scroll', sync);
+      window.removeEventListener('scroll', sync);
+      setViewport(null);
+    };
+  }, [active]);
+
+  return viewport;
+}
+
 /** Full-screen Sub-Page (replaces modal/bottom-sheet overlays) */
 export function SubPage({
   open,
@@ -347,6 +380,8 @@ export function SubPage({
   zIndex?: number;
   children: ReactNode;
 }) {
+  const viewport = useVisualViewport(open);
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -360,11 +395,15 @@ export function SubPage({
 
   return (
     <div
-      className="fixed inset-0 max-w-[500px] mx-auto bg-[var(--background)] md:border-x md:border-[var(--border)] flex flex-col"
-      style={{ zIndex }}
+      className="fixed inset-x-0 top-0 max-w-[500px] mx-auto bg-[var(--background)] md:border-x md:border-[var(--border)] flex flex-col"
+      style={{
+        zIndex,
+        top: viewport ? `${viewport.top}px` : 0,
+        height: viewport ? `${viewport.height}px` : '100dvh',
+      }}
     >
       <header
-        className="subpage-header sticky top-0 z-10 bg-[var(--background)]/90 backdrop-blur-md border-b border-[var(--border)] px-3 py-2.5 flex items-center justify-between gap-2 shrink-0"
+        className="subpage-header z-10 bg-[var(--background)]/90 backdrop-blur-md border-b border-[var(--border)] px-3 py-2.5 flex items-center justify-between gap-2 shrink-0"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
