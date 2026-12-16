@@ -395,8 +395,11 @@ export function SubPage({
       </header>
 
       <div
-        className="flex-1 overflow-y-auto overscroll-contain px-4 py-4"
-        style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}
+        className="subpage-content flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4"
+        style={{
+          paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
+          WebkitOverflowScrolling: 'touch',
+        }}
       >
         {children}
       </div>
