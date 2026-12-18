@@ -1,4 +1,4 @@
-import { formatDDMMYYYY, inr } from './store';
+import { formatDDMMYYYY, getEntryKindLabel, inr } from './store';
 import type { Entry, PartySummary } from './types';
 
 function drawRoundRect(
@@ -73,9 +73,6 @@ function buildPdfFromJpegPages(pages: JpegPage[]): Blob {
   pushStr('%PDF-1.4\n');
   pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
 
-  // Object numbering:
-  // 1 = Catalog, 2 = Pages
-  // For each page i: pageObj = 3 + i*3, imgObj = 4 + i*3, contentObj = 5 + i*3
   const pageObjIds = pages.map((_, i) => 3 + i * 3);
 
   const startObj = (id: number) => {
@@ -147,27 +144,28 @@ function getStatusDescription(party: PartySummary, isOwner: boolean): {
   bg: string;
   border: string;
 } {
-  const settled = Math.abs(party.net) < 0.005;
+  const hasAnyDebt = party.debtIn > 0 || party.debtOut > 0;
+  const settled = Math.abs(party.debtNet) < 0.005;
   if (settled) {
     return {
-      text: 'Fully Settled',
+      text: hasAnyDebt ? 'Loan Settled' : 'No Loan Due',
       color: '#16A34A',
       bg: '#F0FDF4',
       border: '#BBF7D0',
     };
   }
   if (isOwner) {
-    const bizOwes = party.net < 0;
+    const bizOwes = party.debtNet < 0;
     return {
-      text: bizOwes ? `Biz owes you ${inr(-party.net)}` : `You owe biz ${inr(party.net)}`,
+      text: bizOwes ? `Biz owes you ${inr(-party.debtNet)}` : `You owe biz ${inr(party.debtNet)}`,
       color: bizOwes ? '#16A34A' : '#DC2626',
       bg: bizOwes ? '#F0FDF4' : '#FEF2F2',
       border: bizOwes ? '#BBF7D0' : '#FECACA',
     };
   }
-  const owesYou = party.net > 0;
+  const owesYou = party.debtNet > 0;
   return {
-    text: owesYou ? `Owes you ${inr(party.net)}` : `You owe ${inr(Math.abs(party.net))}`,
+    text: owesYou ? `Owes you ${inr(party.debtNet)}` : `You owe ${inr(Math.abs(party.debtNet))}`,
     color: owesYou ? '#16A34A' : '#DC2626',
     bg: owesYou ? '#F0FDF4' : '#FEF2F2',
     border: owesYou ? '#BBF7D0' : '#FECACA',
@@ -217,7 +215,7 @@ function renderPartyPageCanvas(
   ctx.fillText('R Books', pad + 40, y + 14);
   ctx.fillStyle = '#64748B';
   ctx.font = '500 11px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Account Ledger Statement', pad + 40, y + 28);
+  ctx.fillText('Account Statement', pad + 40, y + 28);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748B';
@@ -251,7 +249,8 @@ function renderPartyPageCanvas(
     ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
     ctx.fillText(truncateText(ctx, party.name, contentW - 210), pad + 16, y + 28);
 
-    const metaParts = [`Group: ${party.category}`];
+    const metaParts: string[] = [];
+    if (party.groups.length > 0) metaParts.push(`Groups: ${party.groups.join(', ')}`);
     if (party.phone) metaParts.push(`Phone: ${party.phone}`);
     metaParts.push(`${party.count} ${party.count === 1 ? 'entry' : 'entries'}`);
     ctx.fillStyle = '#64748B';
@@ -273,26 +272,26 @@ function renderPartyPageCanvas(
 
     y += 84;
 
-    // 3 Summary Cards
+    // 3 Summary Cards (Separating Expenses, Income, and Loan Balance)
     const gap = 10;
     const cardW = (contentW - gap * 2) / 3;
     const cards = [
       {
-        label: isOwner ? 'PAID INTO BIZ' : 'CASH IN (RECEIVED)',
-        val: inr(party.totalIn),
-        color: '#16A34A',
-        bg: '#F0FDF4',
-        border: '#BBF7D0',
-      },
-      {
-        label: isOwner ? 'TAKEN FROM BIZ' : 'CASH OUT (PAID)',
-        val: inr(party.totalOut),
+        label: 'EXPENSES PAID',
+        val: inr(party.regularOut),
         color: '#DC2626',
         bg: '#FEF2F2',
         border: '#FECACA',
       },
       {
-        label: 'NET STATUS',
+        label: 'INCOME RECEIVED',
+        val: inr(party.regularIn),
+        color: '#16A34A',
+        bg: '#F0FDF4',
+        border: '#BBF7D0',
+      },
+      {
+        label: 'LOAN / DEBT BALANCE',
         val: status.text,
         color: status.color,
         bg: '#F8FAFC',
@@ -323,7 +322,7 @@ function renderPartyPageCanvas(
     ctx.textAlign = 'left';
     ctx.fillStyle = '#0F172A';
     ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`${party.name} (${party.category}) — Continued`, pad, y + 10);
+    ctx.fillText(`${party.name} — Continued`, pad, y + 10);
     y += 26;
   }
 
@@ -334,18 +333,18 @@ function renderPartyPageCanvas(
   ctx.fill();
 
   const colDate = pad + 14;
-  const colType = pad + 110;
-  const colAcc = pad + 205;
-  const colNote = pad + 280;
+  const colType = pad + 104;
+  const colAcc = pad + 210;
+  const colNote = pad + 275;
   const colAmt = W - pad - 14;
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 10px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('DATE', colDate, y + 21);
-  ctx.fillText('TYPE', colType, y + 21);
+  ctx.fillText('PURPOSE', colType, y + 21);
   ctx.fillText('MODE', colAcc, y + 21);
-  ctx.fillText('NOTE', colNote, y + 21);
+  ctx.fillText('GROUP & NOTE', colNote, y + 21);
   ctx.textAlign = 'right';
   ctx.fillText('AMOUNT', colAmt, y + 21);
 
@@ -371,6 +370,7 @@ function renderPartyPageCanvas(
 
       const midY = y + rowH / 2 + 4;
       const isIn = entry.type === 'in';
+      const kindLabel = getEntryKindLabel(entry.type, entry.kind);
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#475569';
@@ -379,15 +379,18 @@ function renderPartyPageCanvas(
 
       ctx.fillStyle = isIn ? '#16A34A' : '#DC2626';
       ctx.font = '700 11px system-ui, -apple-system, sans-serif';
-      ctx.fillText(isIn ? 'Cash IN' : 'Cash OUT', colType, midY);
+      ctx.fillText(truncateText(ctx, kindLabel, 98), colType, midY);
 
       ctx.fillStyle = '#475569';
       ctx.font = '500 11px system-ui, -apple-system, sans-serif';
       ctx.fillText(entry.account || 'Cash', colAcc, midY);
 
+      const desc = entry.note
+        ? `[${entry.category || 'General'}] ${entry.note}`
+        : `[${entry.category || 'General'}]`;
       ctx.fillStyle = '#0F172A';
       ctx.font = '500 11px system-ui, -apple-system, sans-serif';
-      ctx.fillText(truncateText(ctx, entry.note || '—', 280), colNote, midY);
+      ctx.fillText(truncateText(ctx, desc, 290), colNote, midY);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = isIn ? '#16A34A' : '#DC2626';
@@ -411,13 +414,12 @@ function renderPartyPageCanvas(
   ctx.font = '500 10px system-ui, -apple-system, sans-serif';
   ctx.fillText('Generated by R Books', pad, footerY - 6);
   ctx.textAlign = 'right';
-  ctx.fillText(`${party.name} (${party.category})`, W - pad, footerY - 6);
+  ctx.fillText(party.name, W - pad, footerY - 6);
 
   return canvas;
 }
 
 export function generatePartyPdfBlob(party: PartySummary, isOwner: boolean): Blob {
-  // Newest first for readability, matching passbook view
   const ordered = [...party.items].sort(
     (a, b) => b.date.localeCompare(a.date) || b.id - a.id
   );
@@ -453,10 +455,10 @@ export function generatePartyPdfBlob(party: PartySummary, isOwner: boolean): Blo
 function buildWhatsAppUrl(party: PartySummary, isOwner: boolean): string {
   const status = getStatusDescription(party, isOwner);
   const msg =
-    `*R Books Statement — ${party.name}* (${party.category})\n` +
-    `Cash IN: ${inr(party.totalIn)}\n` +
-    `Cash OUT: ${inr(party.totalOut)}\n` +
-    `Net Status: ${status.text}\n` +
+    `*R Books Statement — ${party.name}*\n` +
+    `Expenses Paid: ${inr(party.regularOut)}\n` +
+    `Income Received: ${inr(party.regularIn)}\n` +
+    `Loan Balance: ${status.text}\n` +
     `Total Entries: ${party.count}`;
 
   const encoded = encodeURIComponent(msg);
@@ -481,7 +483,6 @@ export async function sharePartyPdfToWhatsApp(
   const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
   const status = getStatusDescription(party, isOwner);
 
-  // Mobile native share sheet (lets user send the PDF directly in WhatsApp)
   if (
     typeof navigator !== 'undefined' &&
     typeof navigator.canShare === 'function' &&
@@ -491,18 +492,16 @@ export async function sharePartyPdfToWhatsApp(
       await navigator.share({
         files: [pdfFile],
         title: `${party.name} — R Books Statement`,
-        text: `${party.name} (${party.category}) • ${status.text}`,
+        text: `${party.name} • ${status.text}`,
       });
       return { success: true, method: 'share' };
     } catch (err: unknown) {
       if ((err as Error)?.name === 'AbortError') {
         return { success: false, method: 'share' };
       }
-      // Fall through to PDF download + WhatsApp web/app deep link
     }
   }
 
-  // Fallback (desktop or browsers without PDF Web Share): download PDF and open WhatsApp
   const url = URL.createObjectURL(pdfBlob);
   const a = document.createElement('a');
   a.href = url;

@@ -3,14 +3,16 @@ import {
   CategoryRecord,
   CategorySummary,
   Entry,
+  EntryKind,
+  EntryType,
   PartyRecord,
   PartySummary,
 } from './types';
 
 export const DEFAULT_ACCOUNTS = ['Cash', 'Bank'];
 export const DEFAULT_CATEGORY = 'General';
-export const STORAGE_KEY = 'rbooks-v3';
-export const LEGACY_KEYS = ['rbooks-v2', 'rbooks-v1', 'khata-v1'];
+export const STORAGE_KEY = 'rbooks-v4';
+export const LEGACY_KEYS = ['rbooks-v3', 'rbooks-v2', 'rbooks-v1', 'khata-v1'];
 
 export function isoDate(d = new Date()): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
@@ -56,8 +58,16 @@ export function isOwnerParty(partyKey: string): boolean {
   return partyKey.includes('owner') || partyKey.includes('myself');
 }
 
+export function getEntryKindLabel(type: EntryType, kind: EntryKind = 'regular'): string {
+  if (kind === 'debt') {
+    return type === 'out' ? 'Loan Given' : 'Loan Received';
+  }
+  return type === 'out' ? 'Expense' : 'Income';
+}
+
 /**
- * Sum receivables ("You'll Get") and payables ("You Owe") across non-owner parties.
+ * Sum receivables ("You'll Get") and payables ("You Owe") across non-owner accounts
+ * using ONLY debt/loan entries (expenses & income do not create debt).
  */
 export function computeReceivablesPayables(parties: PartySummary[]): {
   receivable: number;
@@ -67,10 +77,10 @@ export function computeReceivablesPayables(parties: PartySummary[]): {
   let payable = 0;
   for (const p of parties) {
     if (isOwnerParty(p.key)) continue;
-    if (p.net > 0.004) receivable += p.net;
-    else if (p.net < -0.004) payable -= p.net;
+    if (p.debtNet > 0.004) receivable += p.debtNet;
+    else if (p.debtNet < -0.004) payable -= p.debtNet;
   }
-  return { receivable, payable };
+  return { receivable: r2(receivable), payable: r2(payable) };
 }
 
 /** Strip non-numeric characters and keep at most one decimal point. */
@@ -119,6 +129,7 @@ export function computeRunningBalances(entries: Entry[]): Entry[] {
     running += e.type === 'in' ? e.amount : -e.amount;
     return {
       ...e,
+      kind: e.kind === 'debt' ? 'debt' : 'regular',
       runningBalance: r2(running),
     };
   });
@@ -131,151 +142,171 @@ function createEmptyCategorySummary(name: string): CategorySummary {
     key: clean.toLowerCase(),
     totalIn: 0,
     totalOut: 0,
+    regularIn: 0,
+    regularOut: 0,
+    debtIn: 0,
+    debtOut: 0,
     net: 0,
     count: 0,
     lastDate: '',
-    parties: [],
+    accountNames: [],
   };
 }
 
-function createEmptyPartySummary(
-  category: string,
-  name: string,
-  phone = ''
-): PartySummary {
-  const cleanCat = category.trim() || DEFAULT_CATEGORY;
+function createEmptyPartySummary(name: string, phone = ''): PartySummary {
   const cleanName = name.trim();
-  const categoryKey = cleanCat.toLowerCase();
-  const key = cleanName.toLowerCase();
   return {
     name: cleanName,
-    key,
-    category: cleanCat,
-    categoryKey,
-    compositeKey: `${categoryKey}::${key}`,
+    key: cleanName.toLowerCase(),
     phone,
     totalIn: 0,
     totalOut: 0,
-    net: 0,
+    regularIn: 0,
+    regularOut: 0,
+    debtIn: 0,
+    debtOut: 0,
+    debtNet: 0,
+    groups: [],
     count: 0,
     lastDate: '',
     items: [],
   };
 }
 
-function applyEntryTotals(
-  target: {
-    totalIn: number;
-    totalOut: number;
-    net: number;
-    count: number;
-    lastDate: string;
-    items?: Entry[];
-  },
-  e: Entry
-): void {
-  if (e.type === 'in') {
-    target.totalIn = r2(target.totalIn + e.amount);
-  } else {
-    target.totalOut = r2(target.totalOut + e.amount);
-  }
-  target.net = r2(target.totalOut - target.totalIn);
-  target.count += 1;
-  if (!target.lastDate || e.date > target.lastDate) {
-    target.lastDate = e.date;
-  }
-  if (target.items) {
-    target.items.push(e);
-  }
-}
-
-export function buildCategoriesSummary(
+export function buildLedgerSummaries(
   entries: Entry[],
   savedCategories: CategoryRecord[] = [],
   savedParties: PartyRecord[] = []
-): CategorySummary[] {
+): {
+  categories: CategorySummary[];
+  parties: PartySummary[];
+} {
   const catMap: Record<string, CategorySummary> = {};
-  const partyMaps: Record<string, Record<string, PartySummary>> = {};
+  const catAccountSets: Record<string, Set<string>> = {};
+
+  const partyMap: Record<string, PartySummary> = {};
+  const partyGroupSets: Record<string, Set<string>> = {};
 
   function ensureCategory(name: string): CategorySummary {
     const clean = name.trim() || DEFAULT_CATEGORY;
     const k = clean.toLowerCase();
     if (!catMap[k]) {
       catMap[k] = createEmptyCategorySummary(clean);
-      partyMaps[k] = {};
+      catAccountSets[k] = new Set();
     }
     return catMap[k];
   }
 
-  function ensureParty(
-    categoryName: string,
-    partyName: string,
-    phone = ''
-  ): PartySummary {
-    const cat = ensureCategory(categoryName);
-    const cleanParty = partyName.trim() || 'General';
-    const pKey = cleanParty.toLowerCase();
-    const catParties = partyMaps[cat.key];
-    if (!catParties[pKey]) {
-      catParties[pKey] = createEmptyPartySummary(cat.name, cleanParty, phone);
-    } else if (phone && !catParties[pKey].phone) {
-      catParties[pKey].phone = phone;
+  function ensureParty(name: string, phone = ''): PartySummary {
+    const clean = name.trim() || 'General';
+    const k = clean.toLowerCase();
+    if (!partyMap[k]) {
+      partyMap[k] = createEmptyPartySummary(clean, phone);
+      partyGroupSets[k] = new Set();
+    } else if (phone && !partyMap[k].phone) {
+      partyMap[k].phone = phone;
     }
-    return catParties[pKey];
+    return partyMap[k];
   }
 
-  // Initialize from saved categories
   savedCategories.forEach(c => {
-    if (c.name?.trim()) {
-      ensureCategory(c.name);
-    }
+    if (c.name?.trim()) ensureCategory(c.name);
   });
 
-  // Initialize from saved parties
   savedParties.forEach(p => {
-    if (p.name?.trim()) {
-      ensureParty(p.category || DEFAULT_CATEGORY, p.name, p.phone || '');
-    }
+    if (p.name?.trim()) ensureParty(p.name, p.phone || '');
   });
 
-  // Aggregate entries (entries belong to parties under categories)
   entries.forEach(e => {
     const catName = (e.category || DEFAULT_CATEGORY).trim();
     const partyName = (e.party || 'General').trim();
+    const kind: EntryKind = e.kind === 'debt' ? 'debt' : 'regular';
+
     const cat = ensureCategory(catName);
-    const party = ensureParty(cat.name, partyName);
-    applyEntryTotals(cat, e);
-    applyEntryTotals(party, e);
+    const party = ensureParty(partyName);
+
+    // Update Group totals
+    if (e.type === 'in') {
+      cat.totalIn = r2(cat.totalIn + e.amount);
+      if (kind === 'debt') cat.debtIn = r2(cat.debtIn + e.amount);
+      else cat.regularIn = r2(cat.regularIn + e.amount);
+    } else {
+      cat.totalOut = r2(cat.totalOut + e.amount);
+      if (kind === 'debt') cat.debtOut = r2(cat.debtOut + e.amount);
+      else cat.regularOut = r2(cat.regularOut + e.amount);
+    }
+    cat.net = r2(cat.totalIn - cat.totalOut);
+    cat.count += 1;
+    if (!cat.lastDate || e.date > cat.lastDate) cat.lastDate = e.date;
+    catAccountSets[cat.key].add(party.name);
+
+    // Update Account totals (separating normal Income/Expense from Debt/Loan)
+    if (e.type === 'in') {
+      party.totalIn = r2(party.totalIn + e.amount);
+      if (kind === 'debt') party.debtIn = r2(party.debtIn + e.amount);
+      else party.regularIn = r2(party.regularIn + e.amount);
+    } else {
+      party.totalOut = r2(party.totalOut + e.amount);
+      if (kind === 'debt') party.debtOut = r2(party.debtOut + e.amount);
+      else party.regularOut = r2(party.regularOut + e.amount);
+    }
+    party.debtNet = r2(party.debtOut - party.debtIn);
+    party.count += 1;
+    if (!party.lastDate || e.date > party.lastDate) party.lastDate = e.date;
+    partyGroupSets[party.key].add(cat.name);
+    party.items.push({ ...e, kind });
   });
 
-  Object.values(catMap).forEach(cat => {
-    cat.parties = Object.values(partyMaps[cat.key] || {}).sort((a, b) => {
-      if (a.key.includes('owner') || a.key.includes('myself')) return -1;
-      if (b.key.includes('owner') || b.key.includes('myself')) return 1;
-      return (
+  const categories = Object.values(catMap)
+    .map(cat => ({
+      ...cat,
+      accountNames: Array.from(catAccountSets[cat.key] || []).sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    }))
+    .sort(
+      (a, b) =>
         b.count - a.count ||
         Math.abs(b.net) - Math.abs(a.net) ||
         a.name.localeCompare(b.name)
+    );
+
+  const parties = Object.values(partyMap)
+    .map(p => ({
+      ...p,
+      groups: Array.from(partyGroupSets[p.key] || []).sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    }))
+    .sort((a, b) => {
+      const aOwner = isOwnerParty(a.key);
+      const bOwner = isOwnerParty(b.key);
+      if (aOwner !== bOwner) return aOwner ? -1 : 1;
+      return (
+        Math.abs(b.debtNet) - Math.abs(a.debtNet) ||
+        b.count - a.count ||
+        a.name.localeCompare(b.name)
       );
     });
-  });
 
-  return Object.values(catMap).sort(
-    (a, b) =>
-      b.count - a.count ||
-      Math.abs(b.net) - Math.abs(a.net) ||
-      a.name.localeCompare(b.name)
-  );
+  return { categories, parties };
 }
 
 export function loadState(): AppState {
   if (typeof window === 'undefined') return makeDefault();
   try {
-    const rawV3 = localStorage.getItem(STORAGE_KEY);
-    if (rawV3) {
-      const parsed: AppState = JSON.parse(rawV3);
+    const rawV4 = localStorage.getItem(STORAGE_KEY);
+    if (rawV4) {
+      const parsed: AppState = JSON.parse(rawV4);
       if (Array.isArray(parsed.entries) && Array.isArray(parsed.categories)) {
-        return parsed;
+        return {
+          entries: parsed.entries.map(e => ({
+            ...e,
+            kind: e.kind === 'debt' ? 'debt' : 'regular',
+          })),
+          categories: parsed.categories,
+          parties: Array.isArray(parsed.parties) ? parsed.parties : [],
+        };
       }
     }
 
@@ -302,6 +333,7 @@ interface LegacySubAccount {
 }
 
 interface LegacyParty {
+  category?: string;
   name?: string;
   phone?: string;
 }
@@ -309,12 +341,19 @@ interface LegacyParty {
 interface LegacyEntry {
   id?: number | string;
   type?: string;
+  kind?: string;
   amount?: number | string;
+  category?: string;
   party?: string;
   subAccount?: string;
   account?: string;
   date?: string;
   note?: string;
+  receiptPath?: string;
+  receiptLocalKey?: string;
+  receiptName?: string;
+  receiptMimeType?: string;
+  receiptSize?: number;
 }
 
 interface LegacyTx {
@@ -338,6 +377,7 @@ interface LegacyLoan {
 }
 
 interface LegacyStateShape {
+  categories?: Array<{ name?: string }>;
   entries?: LegacyEntry[];
   parties?: LegacyParty[];
   subAccounts?: LegacySubAccount[];
@@ -361,67 +401,91 @@ export function migrateLegacyState(raw: unknown): AppState {
     return categoriesMap.get(k)!.name;
   }
 
-  function addPartyRec(category: string, name: string, phone = '') {
-    const cat = addCat(category);
+  function addPartyRec(name: string, phone = '') {
     const clean = name.trim() || 'General';
-    const key = `${cat.toLowerCase()}::${clean.toLowerCase()}`;
-    if (!partiesMap.has(key)) {
-      partiesMap.set(key, { category: cat, name: clean, phone });
+    const key = clean.toLowerCase();
+    const cleanPhone = phone.trim();
+    const existing = partiesMap.get(key);
+    if (!existing) {
+      partiesMap.set(key, { name: clean, phone: cleanPhone });
+    } else if (cleanPhone && !existing.phone) {
+      partiesMap.set(key, { ...existing, phone: cleanPhone });
     }
-    return { cat, party: partiesMap.get(key)!.name };
+    return partiesMap.get(key)!.name;
   }
 
-  // Migrate rbooks-v2 format (entries, parties, subAccounts)
+  // Migrate rbooks-v3 or rbooks-v2 format
   if (Array.isArray(old.entries)) {
+    if (Array.isArray(old.categories)) {
+      old.categories.forEach(c => {
+        if (c.name) addCat(c.name);
+      });
+    }
     if (Array.isArray(old.subAccounts) && old.subAccounts.length > 0) {
       old.subAccounts.forEach(sub => {
-        if (sub.party && sub.name) {
-          addPartyRec(sub.party, sub.name, sub.phone || '');
-        }
+        if (sub.party) addCat(sub.party);
+        if (sub.name) addPartyRec(sub.name, sub.phone || '');
       });
     }
     if (Array.isArray(old.parties)) {
       old.parties.forEach(p => {
-        if (p.name) {
-          addPartyRec(DEFAULT_CATEGORY, p.name, p.phone || '');
-        }
+        if (p.category) addCat(p.category);
+        if (p.name) addPartyRec(p.name, p.phone || '');
       });
     }
+
     old.entries.forEach(e => {
       const hasSub = Boolean(e.subAccount && String(e.subAccount).trim());
-      const cat = hasSub ? String(e.party || DEFAULT_CATEGORY).trim() : DEFAULT_CATEGORY;
-      const partyName = hasSub
+      const catRaw = e.category
+        ? String(e.category).trim()
+        : hasSub
+        ? String(e.party || DEFAULT_CATEGORY).trim()
+        : DEFAULT_CATEGORY;
+      const partyRaw = hasSub
         ? String(e.subAccount).trim()
         : String(e.party || 'General').trim();
-      const resolved = addPartyRec(cat, partyName);
+
+      const cat = addCat(catRaw);
+      const party = addPartyRec(partyRaw);
+      const kind: EntryKind =
+        e.kind === 'regular' ? 'regular' : e.kind === 'debt' ? 'debt' : 'debt';
+
       entries.push({
         id: Number(e.id) || Date.now() + Math.random(),
         type: e.type === 'in' ? 'in' : 'out',
+        kind,
         amount: Number(e.amount) || 0,
-        category: resolved.cat,
-        party: resolved.party,
+        category: cat,
+        party,
         account: e.account || 'Cash',
         date: e.date || isoDate(),
         note: e.note || '',
+        ...(e.receiptPath ? { receiptPath: e.receiptPath } : {}),
+        ...(e.receiptLocalKey ? { receiptLocalKey: e.receiptLocalKey } : {}),
+        ...(e.receiptName ? { receiptName: e.receiptName } : {}),
+        ...(e.receiptMimeType ? { receiptMimeType: e.receiptMimeType } : {}),
+        ...(e.receiptSize ? { receiptSize: e.receiptSize } : {}),
       });
     });
   } else {
-    // Migrate v1 format
+    // Migrate v1 format (separate tx = regular, loans = debt)
     if (Array.isArray(old.people)) {
       old.people.forEach(p => {
-        if (p.name) addPartyRec(DEFAULT_CATEGORY, p.name, p.phone || '');
+        if (p.name) addPartyRec(p.name, p.phone || '');
       });
     }
 
     if (Array.isArray(old.tx)) {
       old.tx.forEach(t => {
-        const resolved = addPartyRec(DEFAULT_CATEGORY, t.c || 'General');
+        const cat = addCat(t.c || DEFAULT_CATEGORY);
+        const party = addPartyRec(t.c || 'General');
         entries.push({
           id: Number(t.id) || Date.now() + Math.random(),
           type: t.k === 'in' ? 'in' : 'out',
+          kind: 'regular',
           amount: Number(t.a) || 0,
-          category: resolved.cat,
-          party: resolved.party,
+          category: cat,
+          party,
           account: t.ac || 'Cash',
           date: t.d || isoDate(),
           note: t.note || '',
@@ -432,13 +496,15 @@ export function migrateLegacyState(raw: unknown): AppState {
     if (Array.isArray(old.loans)) {
       old.loans.forEach(l => {
         const isOut = l.k === 'gave' || l.k === 'paid';
-        const resolved = addPartyRec(DEFAULT_CATEGORY, l.p || 'General');
+        const cat = addCat(DEFAULT_CATEGORY);
+        const party = addPartyRec(l.p || 'General');
         entries.push({
           id: Number(l.id) || Date.now() + Math.random(),
           type: isOut ? 'out' : 'in',
+          kind: 'debt',
           amount: Number(l.a) || 0,
-          category: resolved.cat,
-          party: resolved.party,
+          category: cat,
+          party,
           account: l.ac || 'Cash',
           date: l.d || isoDate(),
           note: l.note || '',
@@ -471,6 +537,6 @@ export function makeDefault(): AppState {
   return {
     entries: [],
     categories: [{ name: DEFAULT_CATEGORY }],
-    parties: [{ category: DEFAULT_CATEGORY, name: 'Owner / Myself' }],
+    parties: [{ name: 'Owner / Myself' }],
   };
 }

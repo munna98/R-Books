@@ -8,16 +8,18 @@ import {
   Calendar,
   FileText,
   FolderKanban,
+  HandCoins,
   Landmark,
   Paperclip,
   Pencil,
+  Receipt,
   ReceiptText,
   Trash2,
   User,
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
-import { formatDDMMYYYY, inr } from '@/lib/store';
+import { formatDDMMYYYY, getEntryKindLabel, inr } from '@/lib/store';
 import { Badge, Button, Card, ConfirmPage, SubPage } from '@/components/ui';
 import type { Entry } from '@/lib/types';
 
@@ -32,7 +34,7 @@ export default function TransactionDetailPage({
   onClose: () => void;
   onEdit: (entry: Entry) => void;
   onViewReceipt?: (entry: Entry) => void;
-  onViewStatement?: (category: string, party: string) => void;
+  onViewStatement?: (party: string) => void;
 }) {
   const { deleteEntry } = useKhata();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -40,6 +42,8 @@ export default function TransactionDetailPage({
   if (!entry) return null;
 
   const isIn = entry.type === 'in';
+  const isDebt = entry.kind === 'debt';
+  const kindLabel = getEntryKindLabel(entry.type, entry.kind);
   const hasReceipt = hasEntryReceipt(entry);
   const dObj = new Date(entry.date + 'T00:00:00');
   const weekday = isNaN(dObj.getTime())
@@ -80,7 +84,7 @@ export default function TransactionDetailPage({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-                  {isIn ? 'Cash IN · Received' : 'Cash OUT · Paid'}
+                  {kindLabel} · {isIn ? 'Money IN' : 'Money OUT'}
                 </div>
                 <div
                   className="num text-2xl font-bold tracking-tight mt-0.5"
@@ -109,8 +113,17 @@ export default function TransactionDetailPage({
           <Card>
             <DetailRow
               icon={<User size={15} />}
-              label="Party / Account"
+              label="Account"
               value={entry.party}
+            />
+            <DetailRow
+              icon={isDebt ? <HandCoins size={15} /> : <Receipt size={15} />}
+              label="Purpose"
+              value={
+                <Badge variant={isDebt ? (isIn ? 'income' : 'expense') : 'secondary'}>
+                  {kindLabel}
+                </Badge>
+              }
             />
             <DetailRow
               icon={<FolderKanban size={15} />}
@@ -186,14 +199,13 @@ export default function TransactionDetailPage({
                   variant="outline"
                   size="md"
                   onClick={() => {
-                    const cat = entry.category || 'General';
                     const party = entry.party;
                     onClose();
-                    onViewStatement(cat, party);
+                    onViewStatement(party);
                   }}
                 >
                   <ReceiptText size={15} />
-                  <span>Party Ledger</span>
+                  <span>Account Ledger</span>
                 </Button>
               ) : (
                 <Button
@@ -225,7 +237,7 @@ export default function TransactionDetailPage({
       <ConfirmPage
         open={confirmDelete}
         title="Delete this transaction?"
-        description={`This will permanently remove the ${isIn ? 'Cash IN' : 'Cash OUT'} entry of ${inr(entry.amount)} for ${entry.party}.`}
+        description={`This will permanently remove the ${kindLabel} entry of ${inr(entry.amount)} for ${entry.party}.`}
         confirmLabel="Delete Entry"
         onConfirm={handleDelete}
         onCancel={() => setConfirmDelete(false)}

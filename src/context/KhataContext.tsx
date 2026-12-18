@@ -9,9 +9,9 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, CategorySummary, Entry, PartySummary } from '@/lib/types';
+import { AppState, CategorySummary, Entry, EntryKind, PartySummary } from '@/lib/types';
 import {
-  buildCategoriesSummary,
+  buildLedgerSummaries,
   computeRunningBalances,
   DEFAULT_ACCOUNTS,
   DEFAULT_CATEGORY,
@@ -80,13 +80,12 @@ interface KhataCtx {
   deleteEntry: (id: number) => Promise<void>;
   addCategory: (name: string) => Promise<void>;
   deleteCategory: (name: string) => Promise<void>;
-  addParty: (category: string, name: string, phone?: string) => Promise<void>;
+  addParty: (name: string, phone?: string) => Promise<void>;
   updateParty: (
-    oldCategory: string,
     oldName: string,
-    next: { category: string; name: string; phone?: string }
+    next: { name: string; phone?: string }
   ) => Promise<void>;
-  deleteParty: (category: string, name: string) => Promise<void>;
+  deleteParty: (name: string) => Promise<void>;
   allCategoryNames: string[];
   allPartyNames: string[];
 }
@@ -249,8 +248,11 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
               setState(s => ({
                 ...s,
                 categories: s.categories.filter(c => c.name.trim().toLowerCase() !== k),
-                parties: s.parties.filter(p => p.category.trim().toLowerCase() !== k),
-                entries: s.entries.filter(e => e.category.trim().toLowerCase() !== k),
+                entries: s.entries.map(e =>
+                  e.category.trim().toLowerCase() === k
+                    ? { ...e, category: DEFAULT_CATEGORY }
+                    : e
+                ),
               }));
             }
           }
@@ -261,24 +263,18 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
         { event: '*', schema: 'public', table: RBOOK_TABLES.PARTIES },
         payload => {
           if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-            const row = payload.new as { category_name?: string; name?: string; phone?: string };
-            if (row?.category_name && row?.name) {
-              const cKey = row.category_name.trim().toLowerCase();
+            const row = payload.new as { name?: string; phone?: string };
+            if (row?.name) {
               const pKey = row.name.trim().toLowerCase();
               setState(s => {
                 const filtered = s.parties.filter(
-                  p =>
-                    !(
-                      p.category.trim().toLowerCase() === cKey &&
-                      p.name.trim().toLowerCase() === pKey
-                    )
+                  p => p.name.trim().toLowerCase() !== pKey
                 );
                 return {
                   ...s,
                   parties: [
                     ...filtered,
                     {
-                      category: row.category_name!.trim(),
                       name: row.name!.trim(),
                       phone: row.phone || '',
                     },
@@ -287,26 +283,13 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
               });
             }
           } else if (payload.eventType === 'DELETE') {
-            const oldRow = payload.old as { category_name?: string; name?: string };
-            if (oldRow?.category_name && oldRow?.name) {
-              const cKey = oldRow.category_name.trim().toLowerCase();
+            const oldRow = payload.old as { name?: string };
+            if (oldRow?.name) {
               const pKey = oldRow.name.trim().toLowerCase();
               setState(s => ({
                 ...s,
-                parties: s.parties.filter(
-                  p =>
-                    !(
-                      p.category.trim().toLowerCase() === cKey &&
-                      p.name.trim().toLowerCase() === pKey
-                    )
-                ),
-                entries: s.entries.filter(
-                  e =>
-                    !(
-                      e.category.trim().toLowerCase() === cKey &&
-                      e.party.trim().toLowerCase() === pKey
-                    )
-                ),
+                parties: s.parties.filter(p => p.name.trim().toLowerCase() !== pKey),
+                entries: s.entries.filter(e => e.party.trim().toLowerCase() !== pKey),
               }));
             }
           }
@@ -320,6 +303,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
             const row = payload.new as {
               id: number | string;
               type: 'in' | 'out';
+              kind?: EntryKind | null;
               amount: number | string;
               category?: string;
               party: string;
@@ -331,6 +315,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
             const newEntry: Entry = {
               id: Number(row.id),
               type: row.type,
+              kind: row.kind === 'debt' ? 'debt' : 'regular',
               amount: Number(row.amount),
               category: (row.category || DEFAULT_CATEGORY).trim(),
               party: row.party,
@@ -350,6 +335,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
             const row = payload.new as {
               id: number | string;
               type: 'in' | 'out';
+              kind?: EntryKind | null;
               amount: number | string;
               category?: string;
               party: string;
@@ -365,6 +351,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
                   ? {
                       ...e,
                       type: row.type,
+                      kind: row.kind === 'debt' ? 'debt' : 'regular',
                       amount: Number(row.amount),
                       category: (row.category || DEFAULT_CATEGORY).trim(),
                       party: row.party,
@@ -414,16 +401,10 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     [state.entries]
   );
 
-  // Full hierarchy: Categories -> Parties -> Entries
-  const categories = useMemo(
-    () => buildCategoriesSummary(state.entries, state.categories, state.parties),
+  // Independent summaries: Groups (by transaction) and Accounts (standalone)
+  const { categories, parties } = useMemo(
+    () => buildLedgerSummaries(state.entries, state.categories, state.parties),
     [state.entries, state.categories, state.parties]
-  );
-
-  // Flat summary list of all parties across all categories
-  const parties = useMemo(
-    () => categories.flatMap(c => c.parties),
-    [categories]
   );
 
   const allCategoryNames = useMemo(() => {
@@ -471,35 +452,29 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     return r2(bIn - bOut);
   }, [state.entries]);
 
-  // Helper to register category + optional party in local state without duplication
-  function registerCategoryAndParty(
+  // Helper to ensure category and/or standalone party exist in local state
+  function ensureCategoryAndParty(
     s: AppState,
-    categoryName: string,
+    categoryName = '',
     partyName = '',
     phone = ''
   ): Pick<AppState, 'categories' | 'parties'> {
-    const cleanCat = categoryName.trim() || DEFAULT_CATEGORY;
+    const cleanCat = categoryName.trim();
     const cleanParty = partyName.trim();
-    const cKey = cleanCat.toLowerCase();
 
-    const catExists = s.categories.some(c => c.name.trim().toLowerCase() === cKey);
-    const nextCategories = !catExists
-      ? [...s.categories, { name: cleanCat }]
-      : s.categories;
+    let nextCategories = s.categories;
+    if (cleanCat) {
+      const cKey = cleanCat.toLowerCase();
+      if (!s.categories.some(c => c.name.trim().toLowerCase() === cKey)) {
+        nextCategories = [...s.categories, { name: cleanCat }];
+      }
+    }
 
     let nextParties = s.parties;
     if (cleanParty) {
       const pKey = cleanParty.toLowerCase();
-      const partyExists = s.parties.some(
-        p =>
-          p.category.trim().toLowerCase() === cKey &&
-          p.name.trim().toLowerCase() === pKey
-      );
-      if (!partyExists) {
-        nextParties = [
-          ...s.parties,
-          { category: cleanCat, name: cleanParty, phone: phone.trim() },
-        ];
+      if (!s.parties.some(p => p.name.trim().toLowerCase() === pKey)) {
+        nextParties = [...s.parties, { name: cleanParty, phone: phone.trim() }];
       }
     }
 
@@ -513,6 +488,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     ) => {
       const cleanCategory = entry.category.trim() || DEFAULT_CATEGORY;
       const cleanParty = entry.party.trim();
+      const kind: EntryKind = entry.kind === 'debt' ? 'debt' : 'regular';
       if (!cleanParty) return;
 
       if (receiptFile) {
@@ -544,6 +520,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
       const newEntry: Entry = {
         ...entry,
         ...localReceiptFields,
+        kind,
         category: cleanCategory,
         party: cleanParty,
         id: tempId,
@@ -551,13 +528,16 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
 
       setState(s => ({
         ...s,
-        ...registerCategoryAndParty(s, cleanCategory, cleanParty),
+        ...ensureCategoryAndParty(s, cleanCategory, cleanParty),
         entries: [...s.entries, newEntry],
       }));
 
       if (isSupabaseConfigured && supabase) {
         try {
-          await upsertPartyInDb(cleanCategory, cleanParty);
+          await Promise.all([
+            upsertCategoryInDb(cleanCategory),
+            upsertPartyInDb(cleanParty),
+          ]);
           const inserted = await insertEntryIntoDb(newEntry);
           const insertedWithLocal: Entry = {
             ...inserted,
@@ -658,7 +638,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
 
         return {
           ...s,
-          ...(partyToUse ? registerCategoryAndParty(s, catToUse, partyToUse) : {}),
+          ...(partyToUse ? ensureCategoryAndParty(s, catToUse, partyToUse) : {}),
           entries: s.entries.map(e => (e.id === id ? { ...e, ...patch } : e)),
         };
       });
@@ -669,9 +649,10 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
 
       if (isSupabaseConfigured && supabase) {
         try {
-          if (resolvedParty) {
-            await upsertPartyInDb(resolvedCategory || DEFAULT_CATEGORY, resolvedParty);
-          }
+          await Promise.all([
+            resolvedCategory ? upsertCategoryInDb(resolvedCategory) : Promise.resolve(),
+            resolvedParty ? upsertPartyInDb(resolvedParty) : Promise.resolve(),
+          ]);
 
           if (receiptFile) {
             const uploadedPath = await uploadReceiptImage(id, receiptFile);
@@ -731,7 +712,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
 
     setState(s => ({
       ...s,
-      ...registerCategoryAndParty(s, trimmed),
+      ...ensureCategoryAndParty(s, trimmed),
     }));
 
     if (isSupabaseConfigured && supabase) {
@@ -747,132 +728,96 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     const trimmed = name.trim();
     if (!trimmed) return;
     const k = trimmed.toLowerCase();
-    const removedEntries = entriesRef.current.filter(
-      e => e.category.trim().toLowerCase() === k
-    );
+    if (k === DEFAULT_CATEGORY.toLowerCase()) return;
 
-    setState(s => ({
-      ...s,
-      categories: s.categories.filter(c => c.name.trim().toLowerCase() !== k),
-      parties: s.parties.filter(p => p.category.trim().toLowerCase() !== k),
-      entries: s.entries.filter(e => e.category.trim().toLowerCase() !== k),
-    }));
+    setState(s => {
+      const hasGeneral = s.categories.some(
+        c => c.name.trim().toLowerCase() === DEFAULT_CATEGORY.toLowerCase()
+      );
+      const filteredCats = s.categories.filter(
+        c => c.name.trim().toLowerCase() !== k
+      );
+      const nextCategories = hasGeneral
+        ? filteredCats
+        : [...filteredCats, { name: DEFAULT_CATEGORY }];
 
-    removedEntries.forEach(e => {
-      if (e.receiptLocalKey) {
-        deleteLocalReceipt(e.receiptLocalKey).catch(() => {});
-      }
+      return {
+        ...s,
+        categories: nextCategories,
+        entries: s.entries.map(e =>
+          e.category.trim().toLowerCase() === k
+            ? { ...e, category: DEFAULT_CATEGORY }
+            : e
+        ),
+      };
     });
 
     if (isSupabaseConfigured && supabase) {
       try {
         await deleteCategoryFromDb(trimmed);
-        removedEntries.forEach(e => {
-          if (e.receiptPath) {
-            deleteReceiptImage(e.receiptPath).catch(() => {});
-          }
-        });
       } catch (err) {
         console.error('Failed to delete category from Supabase:', err);
       }
     }
   }, []);
 
-  const addParty = useCallback(
-    async (category: string, name: string, phone = '') => {
-      const cleanCategory = category.trim() || DEFAULT_CATEGORY;
-      const cleanName = name.trim();
-      if (!cleanName) return;
+  const addParty = useCallback(async (name: string, phone = '') => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
 
-      setState(s => ({
-        ...s,
-        ...registerCategoryAndParty(s, cleanCategory, cleanName, phone),
-      }));
+    setState(s => ({
+      ...s,
+      ...ensureCategoryAndParty(s, '', cleanName, phone),
+    }));
 
-      if (isSupabaseConfigured && supabase) {
-        try {
-          await upsertPartyInDb(cleanCategory, cleanName, phone);
-        } catch (err) {
-          console.error('Failed to save party to Supabase:', err);
-        }
+    if (isSupabaseConfigured && supabase) {
+      try {
+        await upsertPartyInDb(cleanName, phone);
+      } catch (err) {
+        console.error('Failed to save party to Supabase:', err);
       }
-    },
-    []
-  );
+    }
+  }, []);
 
   const updateParty = useCallback(
-    async (
-      oldCategory: string,
-      oldName: string,
-      next: { category: string; name: string; phone?: string }
-    ) => {
-      const cleanOldCat = oldCategory.trim();
+    async (oldName: string, next: { name: string; phone?: string }) => {
       const cleanOldName = oldName.trim();
-      const cleanNextCat = next.category.trim() || DEFAULT_CATEGORY;
       const cleanNextName = next.name.trim();
       const cleanPhone = (next.phone || '').trim();
-      if (!cleanOldCat || !cleanOldName || !cleanNextName) return;
+      if (!cleanOldName || !cleanNextName) return;
 
-      const oldCKey = cleanOldCat.toLowerCase();
       const oldPKey = cleanOldName.toLowerCase();
-      const nextCKey = cleanNextCat.toLowerCase();
       const nextPKey = cleanNextName.toLowerCase();
 
       setState(s => {
-        const catExists = s.categories.some(
-          c => c.name.trim().toLowerCase() === nextCKey
-        );
-        const nextCategories = catExists
-          ? s.categories
-          : [...s.categories, { name: cleanNextCat }];
-
         let matchedExisting = false;
         const mappedParties = s.parties.map(p => {
-          if (
-            p.category.trim().toLowerCase() === oldCKey &&
-            p.name.trim().toLowerCase() === oldPKey
-          ) {
+          if (p.name.trim().toLowerCase() === oldPKey) {
             matchedExisting = true;
-            return { category: cleanNextCat, name: cleanNextName, phone: cleanPhone };
+            return { name: cleanNextName, phone: cleanPhone };
           }
           return p;
         });
 
         const dedupedParties = matchedExisting
           ? mappedParties.filter((p, idx, arr) => {
-              const key = `${p.category.trim().toLowerCase()}::${p.name.trim().toLowerCase()}`;
-              return (
-                arr.findIndex(
-                  x =>
-                    `${x.category.trim().toLowerCase()}::${x.name.trim().toLowerCase()}` ===
-                    key
-                ) === idx
-              );
+              const key = p.name.trim().toLowerCase();
+              return arr.findIndex(x => x.name.trim().toLowerCase() === key) === idx;
             })
           : [
-              ...mappedParties.filter(
-                p =>
-                  !(
-                    p.category.trim().toLowerCase() === nextCKey &&
-                    p.name.trim().toLowerCase() === nextPKey
-                  )
-              ),
-              { category: cleanNextCat, name: cleanNextName, phone: cleanPhone },
+              ...mappedParties.filter(p => p.name.trim().toLowerCase() !== nextPKey),
+              { name: cleanNextName, phone: cleanPhone },
             ];
 
         const nextEntries = s.entries.map(e => {
-          if (
-            e.category.trim().toLowerCase() === oldCKey &&
-            e.party.trim().toLowerCase() === oldPKey
-          ) {
-            return { ...e, category: cleanNextCat, party: cleanNextName };
+          if (e.party.trim().toLowerCase() === oldPKey) {
+            return { ...e, party: cleanNextName };
           }
           return e;
         });
 
         return {
           ...s,
-          categories: nextCategories,
           parties: dedupedParties,
           entries: nextEntries,
         };
@@ -880,8 +825,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
 
       if (isSupabaseConfigured && supabase) {
         try {
-          await updatePartyInDb(cleanOldCat, cleanOldName, {
-            category: cleanNextCat,
+          await updatePartyInDb(cleanOldName, {
             name: cleanNextName,
             phone: cleanPhone,
           });
@@ -893,40 +837,32 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const deleteParty = useCallback(async (category: string, name: string) => {
-    const cleanCategory = category.trim();
-    const cleanName = name.trim();
-    if (!cleanCategory || !cleanName) return;
+  const deleteParty = useCallback(
+    async (name: string) => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
 
-    const cKey = cleanCategory.toLowerCase();
-    const pKey = cleanName.toLowerCase();
+      const pKey = cleanName.toLowerCase();
+      const hasTransactions = state.entries.some(
+        e => e.party.trim().toLowerCase() === pKey
+      );
+      if (hasTransactions) return;
 
-    const hasTransactions = state.entries.some(
-      e =>
-        e.category.trim().toLowerCase() === cKey &&
-        e.party.trim().toLowerCase() === pKey
-    );
-    if (hasTransactions) return;
+      setState(s => ({
+        ...s,
+        parties: s.parties.filter(p => p.name.trim().toLowerCase() !== pKey),
+      }));
 
-    setState(s => ({
-      ...s,
-      parties: s.parties.filter(
-        p =>
-          !(
-            p.category.trim().toLowerCase() === cKey &&
-            p.name.trim().toLowerCase() === pKey
-          )
-      ),
-    }));
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        await deletePartyFromDb(cleanCategory, cleanName);
-      } catch (err) {
-        console.error('Failed to delete party from Supabase:', err);
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await deletePartyFromDb(cleanName);
+        } catch (err) {
+          console.error('Failed to delete party from Supabase:', err);
+        }
       }
-    }
-  }, [state.entries]);
+    },
+    [state.entries]
+  );
 
   return (
     <Ctx.Provider
@@ -963,7 +899,7 @@ export function KhataProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function useKhata() {
-  const c = useContext(Ctx);
-  if (!c) throw new Error('useKhata must be inside KhataProvider');
-  return c;
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error('useKhata must be used inside KhataProvider');
+  return ctx;
 }

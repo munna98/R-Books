@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDownLeft, Banknote, FolderKanban, Landmark, ReceiptText, Sparkles } from 'lucide-react';
+import { ArrowDownLeft, Banknote, FolderKanban, HandCoins, Landmark, Sparkles } from 'lucide-react';
 import { PrimaryBtn, SubPage } from '@/components/ui';
 
 export default function QuickGuidePage({
@@ -17,8 +17,17 @@ export default function QuickGuidePage({
           <ArrowDownLeft size={18} />
         </div>
       ),
-      title: '1. Record Cash IN & Cash OUT',
-      desc: 'Tap the + button anytime to log money you received (Cash IN) or spent/paid (Cash OUT).',
+      title: '1. Record Money IN & Money OUT',
+      desc: 'Tap the + button anytime to log money you received (Money IN) or spent/paid (Money OUT).',
+    },
+    {
+      icon: (
+        <div className="w-9 h-9 rounded-xl bg-[var(--rose-soft)] text-[var(--rose)] grid place-items-center shrink-0">
+          <HandCoins size={18} />
+        </div>
+      ),
+      title: '2. Keep Expenses & Loans Separate',
+      desc: 'Choose Expense/Income for daily spending (like driver batha or bills) so it never counts as debt. Choose Loan Given/Received when lending or borrowing.',
     },
     {
       icon: (
@@ -26,8 +35,8 @@ export default function QuickGuidePage({
           <FolderKanban size={18} />
         </div>
       ),
-      title: '2. Track Accounts & Organize by Group',
-      desc: 'Open the Accounts tab to see who owes you or whom you owe. Use Groups (like Customers, Suppliers, Staff, Expenses) to organize and filter how you treat different accounts.',
+      title: '3. Tag Any Account with Groups',
+      desc: 'Pick a Group (like Home or Business) on each transaction. You can pay the same person for both Home and Business without creating two accounts.',
     },
     {
       icon: (
@@ -38,17 +47,8 @@ export default function QuickGuidePage({
           </div>
         </div>
       ),
-      title: '3. Separate Cash & Bank Balances',
-      desc: 'Choose Cash or Bank/UPI as the Payment Mode when saving an entry. Your Home dashboard automatically splits your available balances.',
-    },
-    {
-      icon: (
-        <div className="w-9 h-9 rounded-xl bg-[var(--rose-soft)] text-[var(--rose)] grid place-items-center shrink-0">
-          <ReceiptText size={18} />
-        </div>
-      ),
-      title: '4. Share Statements & Check Reports',
-      desc: 'In Statements, filter by date, group, account, or payment mode and export an Excel/CSV file or a clean image/PDF for WhatsApp.',
+      title: '4. Separate Cash & Bank + Share Statements',
+      desc: 'Choose Cash or Bank/UPI when saving an entry, and use Statements & Reports to filter by Group, Account, or Expenses vs Loans.',
     },
   ];
 

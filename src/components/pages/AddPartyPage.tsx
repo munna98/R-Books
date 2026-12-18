@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { ContactRound, FolderKanban, Phone, Plus, User } from 'lucide-react';
+import { ContactRound, FolderKanban, Phone, User } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { PrimaryBtn, SubPage } from '@/components/ui';
 import {
@@ -24,24 +24,21 @@ export type LedgerCreateMode = 'category' | 'party';
 export default function AddPartyPage({
   open,
   initialMode = 'party',
-  initialCategory = '',
   editParty = null,
   onEdited,
   onClose,
 }: {
   open: boolean;
   initialMode?: LedgerCreateMode;
-  initialCategory?: string;
   editParty?: PartySummary | null;
-  onEdited?: (nextCategory: string, nextName: string) => void;
+  onEdited?: (nextName: string) => void;
   onClose: () => void;
 }) {
-  const effectiveMode: LedgerCreateMode =
-    editParty || initialCategory.trim() ? 'party' : initialMode;
+  const effectiveMode: LedgerCreateMode = editParty ? 'party' : initialMode;
   const formKey = open
     ? editParty
-      ? `edit-${editParty.compositeKey}`
-      : `open-${effectiveMode}-${initialCategory}`
+      ? `edit-${editParty.key}`
+      : `open-${effectiveMode}`
     : 'closed';
 
   return (
@@ -57,16 +54,15 @@ export default function AddPartyPage({
       }
       description={
         editParty
-          ? 'Update account name, group, or phone number'
+          ? 'Update account name or phone number'
           : effectiveMode === 'party'
-          ? 'Add a person, customer, supplier, or ledger account to track'
-          : 'Groups organize and classify how you treat different accounts'
+          ? 'Add a person, staff member, shop, or customer'
+          : 'Groups tag your spending & loans (e.g. Home, Business)'
       }
     >
       <AddPartyPageForm
         key={formKey}
         mode={effectiveMode}
-        initialCategory={initialCategory}
         editParty={editParty}
         onEdited={onEdited}
         onClose={onClose}
@@ -77,28 +73,16 @@ export default function AddPartyPage({
 
 function AddPartyPageForm({
   mode,
-  initialCategory,
   editParty,
   onEdited,
   onClose,
 }: {
   mode: LedgerCreateMode;
-  initialCategory: string;
   editParty: PartySummary | null;
-  onEdited?: (nextCategory: string, nextName: string) => void;
+  onEdited?: (nextName: string) => void;
   onClose: () => void;
 }) {
-  const { addCategory, addParty, updateParty, addEntry, categories } = useKhata();
-
-  const defaultCat =
-    editParty?.category ||
-    initialCategory.trim() ||
-    categories[0]?.name ||
-    DEFAULT_CATEGORY;
-
-  const [selectedCategory, setSelectedCategory] = useState(defaultCat);
-  const [creatingInlineCat, setCreatingInlineCat] = useState(false);
-  const [inlineCatName, setInlineCatName] = useState('');
+  const { addCategory, addParty, updateParty, addEntry, categories, parties } = useKhata();
 
   const [name, setName] = useState(editParty?.name || '');
   const [phone, setPhone] = useState(editParty?.phone || '');
@@ -111,12 +95,9 @@ function AddPartyPageForm({
 
   const isPartyMode = mode === 'party';
   const isEditing = Boolean(editParty);
-  const resolvedCategoryName = creatingInlineCat
-    ? inlineCatName.trim()
-    : selectedCategory.trim();
 
   function applyPickedContact(contact: { name: string; phone: string }) {
-    // Preserve an existing ledger account's name; only fill its phone number.
+    // Preserve an existing account's name; only fill its phone number.
     if (!isEditing && contact.name) setName(contact.name);
     if (contact.phone) setPhone(contact.phone);
     setContactError(
@@ -136,7 +117,6 @@ function AddPartyPageForm({
       if (contact) applyPickedContact(contact);
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      // Fall back to selecting a single exported vCard if native picking fails.
       contactFileRef.current?.click();
     }
   }
@@ -164,22 +144,13 @@ function AddPartyPageForm({
         setErrorMsg('Account name is required.');
         return;
       }
-      if (!resolvedCategoryName) {
-        setErrorMsg('Please select or enter a Group.');
-        return;
-      }
 
-      const existingCat = categories.find(
-        c => c.key === resolvedCategoryName.toLowerCase()
-      );
-      const duplicate = existingCat?.parties.some(p => {
-        if (editParty && p.compositeKey === editParty.compositeKey) return false;
+      const duplicate = parties.some(p => {
+        if (editParty && p.key === editParty.key) return false;
         return p.key === trimmed.toLowerCase();
       });
       if (duplicate) {
-        setErrorMsg(
-          `Account "${trimmed}" already exists under ${existingCat?.name || resolvedCategoryName}.`
-        );
+        setErrorMsg(`Account "${trimmed}" already exists.`);
         return;
       }
     } else {
@@ -197,23 +168,22 @@ function AddPartyPageForm({
     setSaving(true);
     try {
       if (isPartyMode) {
-        const finalCat = resolvedCategoryName || DEFAULT_CATEGORY;
         if (editParty) {
-          await updateParty(editParty.category, editParty.name, {
-            category: finalCat,
+          await updateParty(editParty.name, {
             name: trimmed,
             phone: phone.trim(),
           });
-          onEdited?.(finalCat, trimmed);
+          onEdited?.(trimmed);
         } else {
-          await addParty(finalCat, trimmed, phone.trim());
+          await addParty(trimmed, phone.trim());
 
           const openAmt = parseFloat(openingBalance);
           if (openAmt > 0) {
             await addEntry({
               type: balanceType === 'owe_you' ? 'out' : 'in',
+              kind: 'debt',
               amount: openAmt,
-              category: finalCat,
+              category: DEFAULT_CATEGORY,
               party: trimmed,
               account: 'Cash',
               date: isoDate(),
@@ -231,10 +201,7 @@ function AddPartyPageForm({
     }
   }
 
-  const canSubmit =
-    !saving &&
-    name.trim().length > 0 &&
-    (!isPartyMode || resolvedCategoryName.length > 0);
+  const canSubmit = !saving && name.trim().length > 0;
 
   return (
     <div className="space-y-4 pb-2">
@@ -266,8 +233,8 @@ function AddPartyPageForm({
             }}
             placeholder={
               isPartyMode
-                ? 'e.g. Rahul, ABC Suppliers, Office Rent'
-                : 'e.g. Customers, Suppliers, Staff, Expenses'
+                ? 'e.g. Driver, Rahul, Supermarket'
+                : 'e.g. Home, Business, Personal, Travel'
             }
             className="flex-1 py-2.5 border-0 bg-transparent outline-none text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
           />
@@ -276,74 +243,6 @@ function AddPartyPageForm({
           <div className="text-xs text-[var(--rose)] mt-1 font-semibold">{errorMsg}</div>
         )}
       </div>
-
-      {/* Category Classification (Party mode only — secondary attribute of the party) */}
-      {isPartyMode && (
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-semibold text-[var(--foreground)]">
-              Account Group
-            </label>
-            <span className="text-[11px] text-[var(--muted-foreground)]">
-              How you classify this account
-            </span>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {categories.map(c => {
-              const isSelected =
-                !creatingInlineCat &&
-                selectedCategory.trim().toLowerCase() === c.key;
-              return (
-                <button
-                  key={c.key}
-                  type="button"
-                  onClick={() => {
-                    setCreatingInlineCat(false);
-                    setSelectedCategory(c.name);
-                    setErrorMsg('');
-                  }}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
-                    isSelected
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                  }`}
-                >
-                  {c.name}
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() => {
-                setCreatingInlineCat(true);
-                setErrorMsg('');
-              }}
-              className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border border-dashed transition-colors ${
-                creatingInlineCat
-                  ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]'
-                  : 'bg-transparent text-[var(--accent-foreground)] border-[var(--border)] hover:border-[var(--accent)]'
-              }`}
-            >
-              <Plus size={12} />
-              <span>New</span>
-            </button>
-          </div>
-
-          {creatingInlineCat && (
-            <input
-              value={inlineCatName}
-              onChange={e => {
-                setInlineCatName(e.target.value);
-                setErrorMsg('');
-              }}
-              placeholder="New group name (e.g. Customers, Staff)"
-              className="w-full mt-2 bg-[var(--card)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
-            />
-          )}
-        </div>
-      )}
 
       {/* Phone & Opening Balance (Party mode only) */}
       {isPartyMode && (
@@ -389,10 +288,10 @@ function AddPartyPageForm({
             <div className="bg-[var(--card)] rounded-xl p-3.5 border border-[var(--border)] space-y-2">
               <div>
                 <div className="text-xs font-semibold text-[var(--foreground)]">
-                  Opening Balance (Optional)
+                  Previous Loan / Due Balance (Optional)
                 </div>
                 <div className="text-[11px] text-[var(--muted-foreground)]">
-                  Already have an existing balance for this account? Enter it here.
+                  Already owe each other money before using this app? Enter it here.
                 </div>
               </div>
               <input

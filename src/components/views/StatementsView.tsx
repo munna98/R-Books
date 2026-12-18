@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
-import { formatDDMMYYYY, inr, isoDate, isOwnerParty, sanitizeAmountInput } from '@/lib/store';
+import { formatDDMMYYYY, getEntryKindLabel, inr, isoDate, isOwnerParty, sanitizeAmountInput } from '@/lib/store';
 import { shareStatementImage } from '@/lib/statementImage';
 import {
   computeFilteredStatement,
@@ -37,6 +37,7 @@ import {
   type AccountFilter,
   type BalanceFilter,
   type DatePreset,
+  type KindFilter,
   type ReceiptFilter,
   type StatementFilterState,
   type StatementSort,
@@ -51,6 +52,7 @@ type ActiveFilterPicker =
   | 'account'
   | 'mode'
   | 'type'
+  | 'kind'
   | 'receipt'
   | 'amount'
   | 'sort'
@@ -131,7 +133,7 @@ export default function StatementsView({
   function handleToggleCategory(cat: string) {
     setFilters(prev => {
       if (cat === 'all') {
-        return { ...prev, categories: [], partyCategory: '' };
+        return { ...prev, categories: [] };
       }
       const catLower = cat.trim().toLowerCase();
       const exists = prev.categories.some(c => c.trim().toLowerCase() === catLower);
@@ -139,39 +141,19 @@ export default function StatementsView({
         ? prev.categories.filter(c => c.trim().toLowerCase() !== catLower)
         : [...prev.categories, cat];
 
-      let nextParty = prev.party;
-      let nextPartyCategory = prev.partyCategory;
-      if (nextCategories.length > 0 && prev.party !== 'all') {
-        const nextCatSet = new Set(nextCategories.map(c => c.trim().toLowerCase()));
-        const stillValid = parties.some(
-          p => nextCatSet.has(p.categoryKey) && p.key === prev.party.trim().toLowerCase()
-        );
-        if (!stillValid) {
-          nextParty = 'all';
-          nextPartyCategory = '';
-        } else if (nextPartyCategory && !nextCatSet.has(nextPartyCategory.trim().toLowerCase())) {
-          nextPartyCategory = '';
-        }
-      }
-
       return {
         ...prev,
         categories: nextCategories,
-        party: nextParty,
-        partyCategory: nextPartyCategory,
       };
     });
   }
 
-  function handleSelectAccount(nextParty: string, resolvedCategory?: string) {
+  function handleSelectAccount(nextParty: string) {
     const clean = nextParty.trim();
     if (!clean || clean === 'all') {
-      updateFilters({ party: 'all', partyCategory: '' });
+      updateFilters({ party: 'all' });
     } else {
-      updateFilters({
-        party: clean,
-        partyCategory: resolvedCategory || '',
-      });
+      updateFilters({ party: clean });
     }
     setAccountSearch('');
     setActivePicker(null);
@@ -183,23 +165,17 @@ export default function StatementsView({
   }
 
   const scopedAccounts = useMemo(() => {
-    const base =
-      filters.categories.length === 0
-        ? parties
-        : parties.filter(p =>
-            filters.categories.some(c => c.trim().toLowerCase() === p.categoryKey)
-          );
     const q = accountSearch.trim().toLowerCase();
     const matched = q
-      ? base.filter(
+      ? parties.filter(
           p =>
             p.name.toLowerCase().includes(q) ||
-            p.category.toLowerCase().includes(q) ||
+            p.groups.some(g => g.toLowerCase().includes(q)) ||
             (p.phone && p.phone.includes(q))
         )
-      : base;
+      : parties;
     return [...matched].sort((a, b) => a.name.localeCompare(b.name));
-  }, [parties, filters.categories, accountSearch]);
+  }, [parties, accountSearch]);
 
   const activeFilterCount = useMemo(() => countActiveStatementFilters(filters), [filters]);
   const presetLabel = useMemo(() => formatStatementPresetLabel(filters, today), [filters, today]);
@@ -238,8 +214,9 @@ export default function StatementsView({
       'Date',
       'Group',
       'Account',
+      'Purpose',
       'Payment Mode',
-      'Type',
+      'Direction',
       'Amount (INR)',
       ...(hasLedgerBalance ? ['Running Balance (INR)'] : []),
       'Receipt',
@@ -252,8 +229,9 @@ export default function StatementsView({
       formatDDMMYYYY(e.date),
       escapeCsv(e.category || 'General'),
       escapeCsv(e.party || ''),
+      escapeCsv(getEntryKindLabel(e.type, e.kind)),
       e.account,
-      e.type === 'in' ? 'Cash IN' : 'Cash OUT',
+      e.type === 'in' ? 'Money IN' : 'Money OUT',
       e.amount,
       ...(hasLedgerBalance ? [e.filteredRunningBalance ?? ''] : []),
       hasEntryReceipt(e) ? 'Attached' : 'None',
@@ -293,6 +271,7 @@ export default function StatementsView({
         partyFilter: filters.party,
         accountFilter: filters.account,
         typeFilter: filters.type,
+        kindFilter: filters.kind,
         receiptFilter: filters.receipt,
         searchQuery: filters.search,
         minAmount: filters.minAmount,
@@ -322,9 +301,9 @@ export default function StatementsView({
   const sortedAccounts = useMemo(() => {
     const byBalance =
       balanceFilter === 'get'
-        ? parties.filter(p => !isOwnerParty(p.key) && p.net > 0.004)
+        ? parties.filter(p => !isOwnerParty(p.key) && p.debtNet > 0.004)
         : balanceFilter === 'owe'
-        ? parties.filter(p => !isOwnerParty(p.key) && p.net < -0.004)
+        ? parties.filter(p => !isOwnerParty(p.key) && p.debtNet < -0.004)
         : parties;
 
     const q = accountSearch.trim().toLowerCase();
@@ -332,14 +311,14 @@ export default function StatementsView({
       ? byBalance.filter(
           p =>
             p.name.toLowerCase().includes(q) ||
-            p.category.toLowerCase().includes(q) ||
+            p.groups.some(g => g.toLowerCase().includes(q)) ||
             (p.phone && p.phone.includes(q))
         )
       : byBalance;
     return [...matched].sort(
       (a, b) =>
+        Math.abs(b.debtNet) - Math.abs(a.debtNet) ||
         b.count - a.count ||
-        Math.abs(b.net) - Math.abs(a.net) ||
         a.name.localeCompare(b.name)
     );
   }, [parties, balanceFilter, accountSearch]);
@@ -456,13 +435,14 @@ export default function StatementsView({
           <Card>
             {sortedAccounts.map((p, idx) => {
               const isLast = idx === sortedAccounts.length - 1;
-              const settled = Math.abs(p.net) < 0.005;
-              const isPositive = p.net > 0.004;
+              const owner = isOwnerParty(p.key);
+              const settled = Math.abs(p.debtNet) < 0.005;
+              const isPositive = owner ? p.debtNet < -0.004 : p.debtNet > 0.004;
               return (
                 <button
-                  key={`${p.categoryKey}::${p.key}`}
+                  key={p.key}
                   type="button"
-                  onClick={() => handleSelectAccount(p.name, p.category)}
+                  onClick={() => handleSelectAccount(p.name)}
                   className={`w-full text-left flex items-center gap-3 px-3.5 py-3 hover:bg-[var(--muted)]/50 transition-colors ${
                     isLast ? '' : 'border-b border-[var(--border)]'
                   }`}
@@ -476,10 +456,11 @@ export default function StatementsView({
                       <span className="font-semibold text-sm text-[var(--foreground)] truncate">
                         {p.name}
                       </span>
-                      <Badge variant="accent">{p.category}</Badge>
+                      {owner && <Badge variant="accent">Owner</Badge>}
                     </div>
-                    <div className="text-xs text-[var(--muted-foreground)] mt-0.5">
+                    <div className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">
                       {p.count} {p.count === 1 ? 'entry' : 'entries'}
+                      {p.groups.length > 0 ? ` · ${p.groups.join(', ')}` : ''}
                     </div>
                   </div>
 
@@ -495,13 +476,27 @@ export default function StatementsView({
                             : 'var(--rose)',
                         }}
                       >
-                        {settled ? 'Settled' : inr(p.net)}
+                        {settled
+                          ? p.debtIn > 0 || p.debtOut > 0
+                            ? 'Loan settled'
+                            : 'No loan'
+                          : inr(p.debtNet)}
                       </div>
-                      {!settled && (
+                      {!settled ? (
                         <div className="text-[10px] text-[var(--muted-foreground)]">
-                          {isPositive ? 'You get' : 'You owe'}
+                          {owner
+                            ? isPositive
+                              ? 'Biz owes'
+                              : 'You owe'
+                            : isPositive
+                            ? 'You get'
+                            : 'You owe'}
                         </div>
-                      )}
+                      ) : p.regularOut > 0 ? (
+                        <div className="num text-[10px] text-[var(--muted-foreground)]">
+                          Exp {inr(p.regularOut)}
+                        </div>
+                      ) : null}
                     </div>
                     <ChevronRight size={15} className="text-[var(--muted-foreground)]" />
                   </div>
@@ -521,7 +516,7 @@ export default function StatementsView({
         <div className="flex items-start gap-2 min-w-0">
           <button
             type="button"
-            onClick={() => updateFilters({ party: 'all', partyCategory: '' })}
+            onClick={() => updateFilters({ party: 'all' })}
             aria-label="Back to accounts"
             title="Back to accounts"
             className="w-8 h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors grid place-items-center shrink-0 mt-0.5"
@@ -533,7 +528,7 @@ export default function StatementsView({
               {filters.party}
             </h1>
             <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0 truncate">
-              {filters.partyCategory ? `${filters.partyCategory} · Statement` : 'Account Statement'}
+              Account Statement
             </p>
           </div>
         </div>
@@ -687,7 +682,7 @@ export default function StatementsView({
               type="button"
               onClick={e => {
                 e.stopPropagation();
-                updateFilters({ party: 'all', partyCategory: '' });
+                updateFilters({ party: 'all' });
               }}
               aria-label="Clear account filter"
               className="ml-0.5 inline-flex items-center"
@@ -741,10 +736,10 @@ export default function StatementsView({
         >
           <span>
             {filters.type === 'all'
-              ? 'All Types'
+              ? 'All Directions'
               : filters.type === 'in'
-              ? 'Cash IN'
-              : 'Cash OUT'}
+              ? 'Money IN'
+              : 'Money OUT'}
           </span>
           {filters.type !== 'all' ? (
             <button
@@ -754,6 +749,39 @@ export default function StatementsView({
                 updateFilters({ type: 'all' });
               }}
               aria-label="Clear type filter"
+              className="ml-0.5 inline-flex items-center"
+            >
+              <X size={12} />
+            </button>
+          ) : (
+            <ChevronDown size={12} className="opacity-60" />
+          )}
+        </div>
+
+        {/* Purpose Pill (Expenses/Income vs Loans/Debt) */}
+        <div
+          onClick={() => setActivePicker('kind')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 cursor-pointer transition-colors ${
+            filters.kind !== 'all'
+              ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]/30'
+              : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+          }`}
+        >
+          <span>
+            {filters.kind === 'all'
+              ? 'All Purposes'
+              : filters.kind === 'regular'
+              ? 'Income & Expenses'
+              : 'Loans & Debt'}
+          </span>
+          {filters.kind !== 'all' ? (
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                updateFilters({ kind: 'all' });
+              }}
+              aria-label="Clear purpose filter"
               className="ml-0.5 inline-flex items-center"
             >
               <X size={12} />
@@ -954,6 +982,8 @@ export default function StatementsView({
         <Card>
           {displayEntries.map((e, idx) => {
             const isIn = e.type === 'in';
+            const isDebt = e.kind === 'debt';
+            const kindLabel = getEntryKindLabel(e.type, e.kind);
             const isLast = idx === displayEntries.length - 1;
             const hasReceipt = hasEntryReceipt(e);
 
@@ -984,6 +1014,9 @@ export default function StatementsView({
                       <span className="font-semibold text-sm text-[var(--foreground)] truncate">
                         {e.party}
                       </span>
+                      <Badge variant={isDebt ? (isIn ? 'income' : 'expense') : 'secondary'}>
+                        {kindLabel}
+                      </Badge>
                       {e.category && <Badge variant="accent">{e.category}</Badge>}
                       <Badge variant="outline">{e.account}</Badge>
                     </div>
@@ -1159,7 +1192,7 @@ export default function StatementsView({
                           isActive ? 'opacity-80' : 'text-[var(--muted-foreground)]'
                         }`}
                       >
-                        ({catSummary.parties.length})
+                        ({catSummary.count})
                       </span>
                     )}
                   </span>
@@ -1180,13 +1213,7 @@ export default function StatementsView({
         open={activePicker === 'account'}
         onClose={() => setActivePicker(null)}
         title="Filter by Account"
-        description={
-          filters.categories.length === 0
-            ? 'Select a ledger account'
-            : filters.categories.length === 1
-            ? `Showing accounts in ${filters.categories[0]}`
-            : 'Showing accounts in selected groups'
-        }
+        description="Select a person or account"
       >
         <div className="space-y-3">
           <div className="relative flex items-center">
@@ -1197,7 +1224,7 @@ export default function StatementsView({
             <input
               value={accountSearch}
               onChange={e => setAccountSearch(e.target.value)}
-              placeholder="Search account, group, or phone..."
+              placeholder="Search account, phone, or group..."
               autoFocus
               className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--background)] border border-[var(--input)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
             />
@@ -1237,14 +1264,12 @@ export default function StatementsView({
               scopedAccounts.map(acc => {
                 const isSelected =
                   filters.party !== 'all' &&
-                  filters.party.trim().toLowerCase() === acc.key &&
-                  (!filters.partyCategory ||
-                    filters.partyCategory.trim().toLowerCase() === acc.categoryKey);
+                  filters.party.trim().toLowerCase() === acc.key;
                 return (
                   <button
-                    key={acc.compositeKey}
+                    key={acc.key}
                     type="button"
-                    onClick={() => handleSelectAccount(acc.name, acc.category)}
+                    onClick={() => handleSelectAccount(acc.name)}
                     className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
                       isSelected
                         ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
@@ -1254,25 +1279,16 @@ export default function StatementsView({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-sm font-semibold truncate">{acc.name}</span>
-                        {filters.categories.length !== 1 && (
-                          <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded-md ${
-                              isSelected
-                                ? 'bg-white/20 text-[var(--primary-foreground)]'
-                                : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
-                            }`}
-                          >
-                            {acc.category}
-                          </span>
-                        )}
                       </div>
-                      {acc.phone && (
+                      {(acc.phone || acc.groups.length > 0) && (
                         <div
-                          className={`text-[11px] mt-0.5 ${
+                          className={`text-[11px] mt-0.5 truncate ${
                             isSelected ? 'opacity-80' : 'text-[var(--muted-foreground)]'
                           }`}
                         >
-                          {acc.phone}
+                          {acc.phone ? acc.phone : ''}
+                          {acc.phone && acc.groups.length > 0 ? ' · ' : ''}
+                          {acc.groups.length > 0 ? acc.groups.join(', ') : ''}
                         </div>
                       )}
                     </div>
@@ -1326,19 +1342,19 @@ export default function StatementsView({
         </div>
       </SubPage>
 
-      {/* 5. Individual Transaction Type Picker */}
+      {/* 5. Individual Transaction Direction Picker */}
       <SubPage
         open={activePicker === 'type'}
         onClose={() => setActivePicker(null)}
-        title="Transaction Type"
-        description="Show all entries, only Cash IN, or only Cash OUT"
+        title="Money Direction"
+        description="Show all entries, only Money IN, or only Money OUT"
       >
         <div className="space-y-1.5">
           {(
             [
-              { v: 'all', label: 'All Types', icon: null },
-              { v: 'in', label: 'Cash IN (+)', icon: <ArrowDownLeft size={15} /> },
-              { v: 'out', label: 'Cash OUT (-)', icon: <ArrowUpRight size={15} /> },
+              { v: 'all', label: 'All Directions', icon: null },
+              { v: 'in', label: 'Money IN (+)', icon: <ArrowDownLeft size={15} /> },
+              { v: 'out', label: 'Money OUT (-)', icon: <ArrowUpRight size={15} /> },
             ] as { v: TypeFilter; label: string; icon: React.ReactNode }[]
           ).map(opt => {
             const active = filters.type === opt.v;
@@ -1364,6 +1380,44 @@ export default function StatementsView({
                   {opt.icon}
                   <span>{opt.label}</span>
                 </span>
+                {active && <Check size={15} strokeWidth={2.5} />}
+              </button>
+            );
+          })}
+        </div>
+      </SubPage>
+
+      {/* 5b. Purpose Picker (Income/Expense vs Loans/Debt) */}
+      <SubPage
+        open={activePicker === 'kind'}
+        onClose={() => setActivePicker(null)}
+        title="Purpose"
+        description="Separate normal Income & Expenses from Loans & Debt"
+      >
+        <div className="space-y-1.5">
+          {(
+            [
+              { v: 'all', label: 'All Purposes' },
+              { v: 'regular', label: 'Income & Expenses Only' },
+              { v: 'debt', label: 'Loans & Debt Only' },
+            ] as { v: KindFilter; label: string }[]
+          ).map(opt => {
+            const active = filters.kind === opt.v;
+            return (
+              <button
+                key={opt.v}
+                type="button"
+                onClick={() => {
+                  updateFilters({ kind: opt.v });
+                  setActivePicker(null);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+                  active
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                    : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
+                }`}
+              >
+                <span>{opt.label}</span>
                 {active && <Check size={15} strokeWidth={2.5} />}
               </button>
             );

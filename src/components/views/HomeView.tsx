@@ -14,10 +14,15 @@ import {
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
-import { computeReceivablesPayables, formatDDMMYYYY, inr } from '@/lib/store';
+import {
+  computeReceivablesPayables,
+  formatDDMMYYYY,
+  getEntryKindLabel,
+  inr,
+} from '@/lib/store';
 import { Badge, Button, Card, EmptyState } from '@/components/ui';
 import type { StatementFilterState } from '@/lib/statementFilters';
-import type { Entry, EntryType } from '@/lib/types';
+import type { Entry, EntryKind, EntryType } from '@/lib/types';
 
 const RECENT_LIMIT = 10;
 
@@ -29,7 +34,7 @@ export default function HomeView({
   onOpenGuide,
   onOpenStatement,
 }: {
-  openAdd: (type: EntryType, category?: string, party?: string) => void;
+  openAdd: (type: EntryType, category?: string, party?: string, kind?: EntryKind) => void;
   openEdit: (entry: Entry) => void;
   onSelectEntry?: (entry: Entry) => void;
   onViewReceipt?: (entry: Entry) => void;
@@ -73,9 +78,8 @@ export default function HomeView({
 
   return (
     <div className="p-4 space-y-4">
-      {/* Main Available Balance Card — Clean Shadcn Dashboard Style */}
+      {/* Main Available Balance Card */}
       <Card className="p-4 sm:p-5 space-y-4">
-        {/* Top Row: Label, Privacy Toggle, Account Scope Badge */}
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5">
@@ -164,14 +168,14 @@ export default function HomeView({
           <div className="flex items-center justify-between text-xs">
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[var(--emerald)]" />
-              <span className="text-[var(--muted-foreground)]">Received</span>
+              <span className="text-[var(--muted-foreground)]">Money IN</span>
               <span className="num font-semibold" style={{ color: 'var(--emerald)' }}>
                 {mask(inr(totalIn))}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[var(--rose)]" />
-              <span className="text-[var(--muted-foreground)]">Paid</span>
+              <span className="text-[var(--muted-foreground)]">Money OUT</span>
               <span className="num font-semibold" style={{ color: 'var(--rose)' }}>
                 {mask(inr(totalOut))}
               </span>
@@ -184,24 +188,24 @@ export default function HomeView({
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
-          onClick={() => openAdd('in')}
+          onClick={() => openAdd('in', '', '', 'regular')}
           className="flex items-center justify-center gap-2 py-3 px-3.5 rounded-xl bg-[var(--card)] border border-[var(--emerald-border)] text-[var(--emerald)] font-semibold text-sm shadow-[var(--shadow-xs)] hover:bg-[var(--emerald-soft)] transition-colors focus-ring"
         >
           <span className="w-6 h-6 rounded-lg bg-[var(--emerald-soft)] grid place-items-center">
             <ArrowDownLeft size={15} strokeWidth={2.5} />
           </span>
-          <span>Cash IN</span>
+          <span>Money IN</span>
         </button>
 
         <button
           type="button"
-          onClick={() => openAdd('out')}
+          onClick={() => openAdd('out', '', '', 'regular')}
           className="flex items-center justify-center gap-2 py-3 px-3.5 rounded-xl bg-[var(--card)] border border-[var(--rose-border)] text-[var(--rose)] font-semibold text-sm shadow-[var(--shadow-xs)] hover:bg-[var(--rose-soft)] transition-colors focus-ring"
         >
           <span className="w-6 h-6 rounded-lg bg-[var(--rose-soft)] grid place-items-center">
             <ArrowUpRight size={15} strokeWidth={2.5} />
           </span>
-          <span>Cash OUT</span>
+          <span>Money OUT</span>
         </button>
       </div>
 
@@ -210,12 +214,17 @@ export default function HomeView({
         <EmptyState
           icon={<BookOpen size={22} />}
           title="Your passbook is empty"
-          description="Start by logging money you received (Cash IN) or money you spent or paid (Cash OUT)."
+          description="Record money received (Income or Loan) or paid out (Expense or Loan Given), tagged by group like Home or Business."
           action={
             <div className="flex flex-col sm:flex-row gap-2 w-full max-w-xs">
-              <Button variant="income" size="md" className="flex-1" onClick={() => openAdd('in')}>
-                <ArrowDownLeft size={16} />
-                First Cash IN
+              <Button
+                variant="expense"
+                size="md"
+                className="flex-1"
+                onClick={() => openAdd('out', '', '', 'regular')}
+              >
+                <ArrowUpRight size={16} />
+                First Entry
               </Button>
               {onOpenGuide && (
                 <Button variant="outline" size="md" onClick={onOpenGuide}>
@@ -227,7 +236,7 @@ export default function HomeView({
         />
       ) : (
         <div className="space-y-4">
-          {/* Summary Cards: You'll Get vs You Owe */}
+          {/* Summary Cards: Loans & Dues only (You'll Get vs You Owe) */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -246,7 +255,7 @@ export default function HomeView({
                 {mask(inr(receivable))}
               </div>
               <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
-                Owed to you
+                Loans owed to you
               </div>
             </button>
 
@@ -267,7 +276,7 @@ export default function HomeView({
                 {mask(inr(payable))}
               </div>
               <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
-                Pending to pay back
+                Loans to pay back
               </div>
             </button>
           </div>
@@ -318,7 +327,9 @@ function TransactionRow({
   onViewReceipt?: (entry: Entry) => void;
 }) {
   const isIn = e.type === 'in';
+  const isDebt = e.kind === 'debt';
   const hasReceipt = hasEntryReceipt(e);
+  const kindLabel = getEntryKindLabel(e.type, e.kind);
 
   return (
     <div
@@ -346,6 +357,9 @@ function TransactionRow({
             <span className="font-semibold text-sm text-[var(--foreground)] truncate">
               {e.party}
             </span>
+            <Badge variant={isDebt ? (isIn ? 'income' : 'expense') : 'secondary'}>
+              {kindLabel}
+            </Badge>
             {e.category && <Badge variant="accent">{e.category}</Badge>}
             <Badge variant="outline">{e.account}</Badge>
           </div>

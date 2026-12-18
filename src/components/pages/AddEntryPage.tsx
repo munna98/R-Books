@@ -7,11 +7,13 @@ import {
   ArrowUpRight,
   Banknote,
   ChevronRight,
+  HandCoins,
   ImagePlus,
   Landmark,
   Loader2,
   Paperclip,
   Plus,
+  Receipt,
   RefreshCw,
   Trash2,
   User,
@@ -26,17 +28,19 @@ import {
   DEFAULT_CATEGORY,
   formatDDMMYYYY,
   formatIndianAmountInput,
+  getEntryKindLabel,
   isoDate,
   sanitizeAmountInput,
 } from '@/lib/store';
 import { Badge, DangerBtn, PrimaryBtn, SubPage } from '@/components/ui';
 import AccountPickerPage from '@/components/pages/AccountPickerPage';
 import ReceiptViewerPage, { useEntryReceiptUrl } from '@/components/ReceiptViewerPage';
-import type { Entry, EntryType } from '@/lib/types';
+import type { Entry, EntryKind, EntryType } from '@/lib/types';
 
 export default function AddEntryPage({
   open,
-  initialType = 'in',
+  initialType = 'out',
+  initialKind = 'regular',
   initialCategory = '',
   initialParty = '',
   editEntry,
@@ -44,13 +48,14 @@ export default function AddEntryPage({
 }: {
   open: boolean;
   initialType?: EntryType;
+  initialKind?: EntryKind;
   initialCategory?: string;
   initialParty?: string;
   editEntry?: Entry | null;
   onClose: () => void;
 }) {
   const formKey = open
-    ? `open-${editEntry?.id ?? 'new'}-${initialType}-${initialCategory}-${initialParty}`
+    ? `open-${editEntry?.id ?? 'new'}-${initialType}-${initialKind}-${initialCategory}-${initialParty}`
     : 'closed';
   const [previewState, setPreviewState] = useState<{
     entry: Entry | null;
@@ -69,6 +74,7 @@ export default function AddEntryPage({
       <AddEntryPageForm
         key={formKey}
         initialType={initialType}
+        initialKind={initialKind}
         initialCategory={initialCategory}
         initialParty={initialParty}
         editEntry={editEntry}
@@ -87,6 +93,7 @@ export default function AddEntryPage({
 
 function AddEntryPageForm({
   initialType,
+  initialKind,
   initialCategory,
   initialParty,
   editEntry,
@@ -94,6 +101,7 @@ function AddEntryPageForm({
   onClose,
 }: {
   initialType: EntryType;
+  initialKind: EntryKind;
   initialCategory: string;
   initialParty: string;
   editEntry?: Entry | null;
@@ -111,6 +119,9 @@ function AddEntryPageForm({
   const [step, setStep] = useState<1 | 2>(1);
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
   const [type, setType] = useState<EntryType>(editEntry ? editEntry.type : initialType);
+  const [kind, setKind] = useState<EntryKind>(
+    editEntry ? (editEntry.kind === 'debt' ? 'debt' : 'regular') : initialKind
+  );
   const [amount, setAmount] = useState(editEntry ? String(editEntry.amount) : '');
   const amountInputRef = useRef<HTMLInputElement>(null);
   const displayAmount = formatIndianAmountInput(amount);
@@ -155,7 +166,9 @@ function AddEntryPageForm({
   }
 
   const [category, setCategory] = useState(
-    editEntry ? editEntry.category || DEFAULT_CATEGORY : initialCategory
+    editEntry
+      ? editEntry.category || DEFAULT_CATEGORY
+      : initialCategory || allCategoryNames[0] || DEFAULT_CATEGORY
   );
   const [creatingNewCategory, setCreatingNewCategory] = useState(false);
   const [party, setParty] = useState(editEntry ? editEntry.party : initialParty);
@@ -206,35 +219,18 @@ function AddEntryPageForm({
 
   function handleCategorySelect(nextCategory: string) {
     setCreatingNewCategory(false);
-    if (nextCategory.trim().toLowerCase() !== category.trim().toLowerCase()) {
-      const currentPartyObj = parties.find(
-        p => p.key === party.trim().toLowerCase() && p.categoryKey === category.trim().toLowerCase()
-      );
-      const existsInNext = parties.some(
-        p => p.key === party.trim().toLowerCase() && p.categoryKey === nextCategory.trim().toLowerCase()
-      );
-      if (currentPartyObj && !existsInNext) {
-        setParty('');
-      }
-    }
     setCategory(nextCategory);
   }
 
-  function handlePartyChange(nextParty: string, resolvedCategory?: string) {
+  function handlePartyChange(nextParty: string) {
     setParty(nextParty);
-    if (resolvedCategory && resolvedCategory.trim()) {
-      setCategory(resolvedCategory.trim());
-      setCreatingNewCategory(false);
-    } else if (nextParty.trim() && !category.trim()) {
-      setCategory(allCategoryNames[0] || DEFAULT_CATEGORY);
-    }
   }
 
-  const resolvedCategory =
-    category.trim() || (party.trim() ? allCategoryNames[0] || DEFAULT_CATEGORY : '');
+  const resolvedCategory = category.trim() || DEFAULT_CATEGORY;
   const canContinue = party.trim().length > 0 && resolvedCategory.length > 0;
   const numAmount = parseFloat(amount);
   const isValid = numAmount > 0 && canContinue;
+  const kindLabel = getEntryKindLabel(type, kind);
 
   async function handleSave() {
     if (!isValid || isSaving) return;
@@ -250,6 +246,7 @@ function AddEntryPageForm({
           editEntry.id,
           {
             type,
+            kind,
             amount: numAmount,
             category: cleanCategory,
             party: cleanParty,
@@ -266,6 +263,7 @@ function AddEntryPageForm({
         await addEntry(
           {
             type,
+            kind,
             amount: numAmount,
             category: cleanCategory,
             party: cleanParty,
@@ -324,8 +322,8 @@ function AddEntryPageForm({
       }
       description={
         step === 1
-          ? 'Choose type, payment mode & account'
-          : `${party.trim() || 'Account'} · ${account === 'Bank' ? 'Bank / UPI' : 'Cash'} · ${formatDDMMYYYY(date)}`
+          ? 'Choose type, purpose, account & group'
+          : `${kindLabel} · ${party.trim() || 'Account'} · ${resolvedCategory} · ${formatDDMMYYYY(date)}`
       }
       headerRight={
         <span className="text-[11px] font-semibold text-[var(--muted-foreground)] bg-[var(--muted)] px-2.5 py-1 rounded-full">
@@ -335,10 +333,10 @@ function AddEntryPageForm({
     >
       {step === 1 ? (
         <div className="space-y-5">
-          {/* 1. Cash IN vs Cash OUT */}
+          {/* 1. Money IN vs Money OUT */}
           <div>
             <label className="block text-xs font-semibold text-[var(--foreground)] mb-2">
-              Transaction Type
+              Money Direction
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -360,7 +358,7 @@ function AddEntryPageForm({
                   <ArrowDownLeft size={18} />
                 </div>
                 <div>
-                  <div className="font-bold text-sm leading-tight">Cash IN</div>
+                  <div className="font-bold text-sm leading-tight">Money IN</div>
                   <div className="text-[11px] opacity-80 mt-0.5">Money received</div>
                 </div>
               </button>
@@ -384,14 +382,68 @@ function AddEntryPageForm({
                   <ArrowUpRight size={18} />
                 </div>
                 <div>
-                  <div className="font-bold text-sm leading-tight">Cash OUT</div>
+                  <div className="font-bold text-sm leading-tight">Money OUT</div>
                   <div className="text-[11px] opacity-80 mt-0.5">Money paid / spent</div>
                 </div>
               </button>
             </div>
           </div>
 
-          {/* 2. Payment Mode */}
+          {/* 2. Purpose: Normal Expense/Income vs Loan/Debt */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-semibold text-[var(--foreground)]">
+                What is this for?
+              </label>
+              <span className="text-[11px] text-[var(--muted-foreground)]">
+                Keeps expenses &amp; loans separate
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setKind('regular')}
+                className={`flex flex-col items-start gap-1.5 p-3 rounded-xl border text-left transition-all ${
+                  kind === 'regular'
+                    ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] shadow-[var(--shadow-xs)]'
+                    : 'bg-[var(--card)] border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--muted)]/50'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm">
+                  <Receipt size={15} />
+                  <span>{type === 'out' ? 'Expense' : 'Income'}</span>
+                </div>
+                <div className="text-[11px] opacity-80 leading-snug">
+                  {type === 'out'
+                    ? 'Batha, bills, shopping (no debt)'
+                    : 'Salary, sales, earnings (no debt)'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setKind('debt')}
+                className={`flex flex-col items-start gap-1.5 p-3 rounded-xl border text-left transition-all ${
+                  kind === 'debt'
+                    ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] shadow-[var(--shadow-xs)]'
+                    : 'bg-[var(--card)] border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--muted)]/50'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm">
+                  <HandCoins size={15} />
+                  <span>{type === 'out' ? 'Loan Given' : 'Loan / Repaid'}</span>
+                </div>
+                <div className="text-[11px] opacity-80 leading-snug">
+                  {type === 'out'
+                    ? 'Lent money or paid back debt'
+                    : 'Borrowed or got loan repaid'}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Payment Mode */}
           <div>
             <label className="block text-xs font-semibold text-[var(--foreground)] mb-2">
               Payment Mode
@@ -424,7 +476,7 @@ function AddEntryPageForm({
             </div>
           </div>
 
-          {/* 3. Date, Account & Group */}
+          {/* 4. Date, Account & Transaction Group */}
           <div className="space-y-4 pt-1">
             <div>
               <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
@@ -439,16 +491,9 @@ function AddEntryPageForm({
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-[var(--foreground)]">
-                  Account *
-                </label>
-                {resolvedCategory && (
-                  <span className="text-[11px] font-medium text-[var(--accent-foreground)]">
-                    Group: {resolvedCategory}
-                  </span>
-                )}
-              </div>
+              <label className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
+                Account / Person *
+              </label>
               <button
                 type="button"
                 onClick={() => setAccountPickerOpen(true)}
@@ -463,11 +508,6 @@ function AddEntryPageForm({
                       <div className="text-sm font-semibold text-[var(--foreground)] truncate">
                         {party.trim()}
                       </div>
-                      {resolvedCategory && (
-                        <div className="text-[11px] text-[var(--muted-foreground)] truncate">
-                          {resolvedCategory}
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <span className="text-sm text-[var(--muted-foreground)] truncate">
@@ -485,30 +525,15 @@ function AddEntryPageForm({
                   Group
                 </label>
                 <span className="text-[11px] text-[var(--muted-foreground)]">
-                  Optional filter for account
+                  e.g. Home, Business
                 </span>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCategory('');
-                    setCreatingNewCategory(false);
-                  }}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
-                    !category.trim() && !creatingNewCategory
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                  }`}
-                >
-                  Any Group
-                </button>
-
                 {allCategoryNames.map(catName => {
                   const isActive =
                     !creatingNewCategory &&
-                    category.trim().toLowerCase() === catName.trim().toLowerCase();
+                    resolvedCategory.toLowerCase() === catName.trim().toLowerCase();
                   return (
                     <button
                       key={catName}
@@ -556,7 +581,7 @@ function AddEntryPageForm({
                 <input
                   value={category}
                   onChange={e => setCategory(e.target.value)}
-                  placeholder="e.g. Customers, Suppliers, Expenses"
+                  placeholder="e.g. Home, Business, Personal"
                   autoFocus={creatingNewCategory}
                   className="w-full mt-2 bg-[var(--card)] border border-[var(--ring)] rounded-xl px-3 py-2 text-sm text-[var(--foreground)] outline-none"
                 />
@@ -582,13 +607,15 @@ function AddEntryPageForm({
             onClick={() => setStep(1)}
             className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--muted)]/70 text-xs text-[var(--muted-foreground)] hover:bg-[var(--muted)] transition-colors"
           >
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
               <Badge variant={type === 'in' ? 'income' : 'expense'}>
-                {type === 'in' ? 'Cash IN' : 'Cash OUT'}
+                {kindLabel}
               </Badge>
               <span className="font-semibold text-[var(--foreground)] truncate">
                 {party.trim()}
               </span>
+              <span>·</span>
+              <span className="shrink-0">{resolvedCategory}</span>
               <span>·</span>
               <span className="shrink-0">{account === 'Bank' ? 'Bank / UPI' : 'Cash'}</span>
             </div>
@@ -603,7 +630,13 @@ function AddEntryPageForm({
             className="py-6 text-center cursor-text"
           >
             <div className="text-xs font-medium text-[var(--muted-foreground)] mb-2">
-              {type === 'in' ? 'Amount Received (+)' : 'Amount Paid / Spent (-)'}
+              {kind === 'debt'
+                ? type === 'out'
+                  ? 'Loan / Debt Amount Paid (-)'
+                  : 'Loan / Debt Amount Received (+)'
+                : type === 'in'
+                ? 'Income Received (+)'
+                : 'Expense Paid (-)'}
             </div>
             <div className="flex items-baseline justify-center gap-1.5 w-full">
               <span
@@ -649,7 +682,11 @@ function AddEntryPageForm({
             <input
               value={note}
               onChange={e => setNote(e.target.value)}
-              placeholder="Bill no. or details..."
+              placeholder={
+                kind === 'debt'
+                  ? 'e.g. Small advance, loan repayment...'
+                  : 'e.g. Driver batha, bill no., groceries...'
+              }
               className="w-full min-w-0 h-11 bg-[var(--card)] border border-[var(--input)] rounded-xl px-3.5 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)]"
             />
           </div>
@@ -765,12 +802,10 @@ function AddEntryPageForm({
           <div className="pt-1 space-y-2">
             <PrimaryBtn onClick={handleSave} disabled={!isValid || isSaving}>
               {isSaving
-                ? 'Recording...'
+                ? 'Saving...'
                 : editEntry
                 ? 'Save Changes'
-                : type === 'in'
-                ? 'Record Cash IN'
-                : 'Record Cash OUT'}
+                : `Save ${kindLabel}`}
             </PrimaryBtn>
 
             {editEntry && (
@@ -786,8 +821,6 @@ function AddEntryPageForm({
     <AccountPickerPage
       open={accountPickerOpen}
       value={party}
-      selectedCategory={category}
-      categories={allCategoryNames}
       parties={parties}
       onSelect={handlePartyChange}
       onClose={() => setAccountPickerOpen(false)}

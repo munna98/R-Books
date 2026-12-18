@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { CategoryRecord, Entry, EntryType, PartyRecord } from './types';
+import { CategoryRecord, Entry, EntryKind, EntryType, PartyRecord } from './types';
 import { validateReceiptImage } from './receipts';
 
 export const RBOOK_TABLES = {
@@ -16,7 +16,6 @@ export interface DbCategoryRow {
 
 export interface DbPartyRow {
   id: number;
-  category_name: string;
   name: string;
   phone: string | null;
   created_at?: string;
@@ -25,6 +24,7 @@ export interface DbPartyRow {
 export interface DbEntryRow {
   id: number;
   type: EntryType;
+  kind?: EntryKind | null;
   amount: number;
   category: string;
   party: string;
@@ -100,7 +100,7 @@ export async function fetchPartiesFromDb(): Promise<PartyRecord[]> {
 
   const { data, error } = await supabase
     .from(RBOOK_TABLES.PARTIES)
-    .select('category_name, name, phone')
+    .select('name, phone')
     .order('name', { ascending: true });
 
   if (error) {
@@ -108,8 +108,7 @@ export async function fetchPartiesFromDb(): Promise<PartyRecord[]> {
     throw error;
   }
 
-  return (data || []).map((row: { category_name: string; name: string; phone: string | null }) => ({
-    category: row.category_name,
+  return (data || []).map((row: { name: string; phone: string | null }) => ({
     name: row.name,
     phone: row.phone || '',
   }));
@@ -132,6 +131,7 @@ export async function fetchEntriesFromDb(): Promise<Entry[]> {
   return (data || []).map((row: DbEntryRow) => ({
     id: Number(row.id),
     type: row.type,
+    kind: row.kind === 'debt' ? 'debt' : 'regular',
     amount: Number(row.amount),
     category: (row.category || 'General').trim(),
     party: row.party,
@@ -167,40 +167,50 @@ export async function upsertCategoryInDb(name: string): Promise<void> {
 export async function deleteCategoryFromDb(name: string): Promise<void> {
   if (!supabase) throw new Error('Supabase client is not configured');
 
+  const clean = name.trim();
+  if (!clean || clean.toLowerCase() === 'general') return;
+
+  // Move any transactions tagged with this group to 'General' before deleting the group
+  await upsertCategoryInDb('General');
+  const { error: moveError } = await supabase
+    .from(RBOOK_TABLES.ENTRIES)
+    .update({
+      category: 'General',
+      updated_at: new Date().toISOString(),
+    })
+    .eq('category', clean);
+
+  if (moveError) {
+    console.error(`Error reassigning rbook_entries from group ${clean}:`, moveError.message);
+    throw moveError;
+  }
+
   const { error } = await supabase
     .from(RBOOK_TABLES.CATEGORIES)
     .delete()
-    .eq('name', name.trim());
+    .eq('name', clean);
 
   if (error) {
-    console.error(`Error deleting from rbook_categories name ${name}:`, error.message);
+    console.error(`Error deleting from rbook_categories name ${clean}:`, error.message);
     throw error;
   }
 }
 
-export async function upsertPartyInDb(
-  category: string,
-  name: string,
-  phone = ''
-): Promise<void> {
+export async function upsertPartyInDb(name: string, phone = ''): Promise<void> {
   if (!supabase) throw new Error('Supabase client is not configured');
 
-  const cleanCategory = category.trim() || 'General';
   const cleanName = name.trim();
   if (!cleanName) return;
-
-  await upsertCategoryInDb(cleanCategory);
 
   const { error } = await supabase
     .from(RBOOK_TABLES.PARTIES)
     .upsert(
       {
-        category_name: cleanCategory,
         name: cleanName,
         phone: phone.trim(),
         updated_at: new Date().toISOString(),
       },
-      { onConflict: 'category_name,name' }
+      { onConflict: 'name' }
     );
 
   if (error) {
@@ -210,57 +220,47 @@ export async function upsertPartyInDb(
 }
 
 export async function updatePartyInDb(
-  oldCategory: string,
   oldName: string,
-  next: { category: string; name: string; phone?: string }
+  next: { name: string; phone?: string }
 ): Promise<void> {
   if (!supabase) throw new Error('Supabase client is not configured');
 
-  const cleanOldCat = oldCategory.trim();
   const cleanOldName = oldName.trim();
-  const cleanNextCat = next.category.trim() || 'General';
   const cleanNextName = next.name.trim();
   const cleanPhone = (next.phone || '').trim();
-  if (!cleanOldCat || !cleanOldName || !cleanNextName) return;
-
-  await upsertCategoryInDb(cleanNextCat);
+  if (!cleanOldName || !cleanNextName) return;
 
   const { data, error } = await supabase
     .from(RBOOK_TABLES.PARTIES)
     .update({
-      category_name: cleanNextCat,
       name: cleanNextName,
       phone: cleanPhone,
       updated_at: new Date().toISOString(),
     })
-    .eq('category_name', cleanOldCat)
     .eq('name', cleanOldName)
     .select('id');
 
   if (error) {
-    console.error(`Error updating rbook_parties ${cleanOldCat}/${cleanOldName}:`, error.message);
+    console.error(`Error updating rbook_parties ${cleanOldName}:`, error.message);
     throw error;
   }
 
   if (!data || data.length === 0) {
-    await upsertPartyInDb(cleanNextCat, cleanNextName, cleanPhone);
+    await upsertPartyInDb(cleanNextName, cleanPhone);
   }
 }
 
-export async function deletePartyFromDb(category: string, name: string): Promise<void> {
+export async function deletePartyFromDb(name: string): Promise<void> {
   if (!supabase) throw new Error('Supabase client is not configured');
 
-  const cleanCategory = category.trim();
   const cleanName = name.trim();
-
   const { error } = await supabase
     .from(RBOOK_TABLES.PARTIES)
     .delete()
-    .eq('category_name', cleanCategory)
     .eq('name', cleanName);
 
   if (error) {
-    console.error(`Error deleting from rbook_parties ${cleanCategory}/${cleanName}:`, error.message);
+    console.error(`Error deleting from rbook_parties ${cleanName}:`, error.message);
     throw error;
   }
 }
@@ -272,10 +272,11 @@ export async function insertEntryIntoDb(
 
   const cleanCategory = entry.category.trim() || 'General';
   const cleanParty = entry.party.trim();
-  if (!cleanParty) throw new Error('Party is required for an entry');
+  if (!cleanParty) throw new Error('Account is required for an entry');
 
   const payload = {
     type: entry.type,
+    kind: entry.kind === 'debt' ? 'debt' : 'regular',
     amount: entry.amount,
     category: cleanCategory,
     party: cleanParty,
@@ -300,6 +301,7 @@ export async function insertEntryIntoDb(
   return {
     id: Number(row.id),
     type: row.type,
+    kind: row.kind === 'debt' ? 'debt' : 'regular',
     amount: Number(row.amount),
     category: row.category,
     party: row.party,
@@ -318,6 +320,7 @@ export async function updateEntryInDb(
 
   const updatePayload: Record<string, unknown> = {};
   if (fields.type !== undefined) updatePayload.type = fields.type;
+  if (fields.kind !== undefined) updatePayload.kind = fields.kind === 'debt' ? 'debt' : 'regular';
   if (fields.amount !== undefined) updatePayload.amount = fields.amount;
   if (fields.category !== undefined) updatePayload.category = fields.category.trim() || 'General';
   if (fields.party !== undefined) updatePayload.party = fields.party.trim();

@@ -9,12 +9,14 @@ import { Badge, Card, EmptyState, MonthNav, Seg } from '@/components/ui';
 type Period = 'm' | '3m' | 'y' | 'all';
 type StatTab = 'in' | 'out';
 type GroupBy = 'category' | 'party';
+type KindScope = 'all' | 'regular' | 'debt';
 
 export default function ReportsView() {
   const { entries } = useKhata();
   const today = isoDate();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [period, setPeriod] = useState<Period>('m');
+  const [kindScope, setKindScope] = useState<KindScope>('all');
   const [statTab, setStatTab] = useState<StatTab>('out');
   const [groupBy, setGroupBy] = useState<GroupBy>('category');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -36,7 +38,13 @@ export default function ReportsView() {
     return true;
   };
 
-  const periodRows = entries.filter(e => inPeriod(e.date));
+  const matchesKind = (eKind?: string) => {
+    if (kindScope === 'all') return true;
+    const normalized = eKind === 'debt' ? 'debt' : 'regular';
+    return normalized === kindScope;
+  };
+
+  const periodRows = entries.filter(e => inPeriod(e.date) && matchesKind(e.kind));
   const categoryOptions = Array.from(
     new Set(periodRows.map(e => (e.category || DEFAULT_CATEGORY).trim()))
   ).sort((a, b) => a.localeCompare(b));
@@ -63,7 +71,10 @@ export default function ReportsView() {
 
   const byCategory: Record<string, number> = {};
   const byCatParties: Record<string, Record<string, number>> = {};
-  const byParty: Record<string, { category: string; party: string; total: number; count: number }> = {};
+  const byParty: Record<
+    string,
+    { party: string; groups: Set<string>; total: number; count: number }
+  > = {};
 
   tabRows.forEach(e => {
     const catName = (e.category || DEFAULT_CATEGORY).trim();
@@ -75,16 +86,19 @@ export default function ReportsView() {
       (byCatParties[catName][partyName] || 0) + e.amount
     );
 
-    const pKey = `${catName.toLowerCase()}::${partyName.toLowerCase()}`;
+    const pKey = partyName.toLowerCase();
     if (!byParty[pKey]) {
-      byParty[pKey] = { category: catName, party: partyName, total: 0, count: 0 };
+      byParty[pKey] = { party: partyName, groups: new Set(), total: 0, count: 0 };
     }
+    byParty[pKey].groups.add(catName);
     byParty[pKey].total = r2(byParty[pKey].total + e.amount);
     byParty[pKey].count += 1;
   });
 
   const catEntries = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
-  const partyEntries = Object.values(byParty).sort((a, b) => b.total - a.total);
+  const partyEntries = Object.values(byParty)
+    .map(p => ({ ...p, groupsList: Array.from(p.groups).sort((a, b) => a.localeCompare(b)) }))
+    .sort((a, b) => b.total - a.total);
 
   const now = new Date();
   let ms: string[] = [];
@@ -109,6 +123,7 @@ export default function ReportsView() {
     const r = entries.filter(
       e =>
         e.date.startsWith(mo) &&
+        matchesKind(e.kind) &&
         (effectiveCategory === 'all' ||
           (e.category || DEFAULT_CATEGORY).trim() === effectiveCategory)
     );
@@ -117,6 +132,11 @@ export default function ReportsView() {
     return { mo, i, o };
   });
   const mx = Math.max(1, ...mt.map(x => Math.max(x.i, x.o)));
+
+  const inLabel =
+    kindScope === 'regular' ? 'Income' : kindScope === 'debt' ? 'Loans Got' : 'Money IN';
+  const outLabel =
+    kindScope === 'regular' ? 'Expenses' : kindScope === 'debt' ? 'Loans Given' : 'Money OUT';
 
   return (
     <div className="p-4 space-y-4">
@@ -142,7 +162,18 @@ export default function ReportsView() {
 
       {period === 'm' && <MonthNav month={month} onShift={shiftMonth} />}
 
-      {/* Optional Category Filter Pills */}
+      {/* Purpose Scope: All vs Income & Expenses vs Loans & Debt */}
+      <Seg
+        value={kindScope}
+        onChange={setKindScope}
+        options={[
+          { v: 'all', label: 'All' },
+          { v: 'regular', label: 'Income & Expenses' },
+          { v: 'debt', label: 'Loans & Debt' },
+        ]}
+      />
+
+      {/* Optional Group Filter Pills */}
       {categoryOptions.length > 1 && (
         <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
           {['all', ...categoryOptions].map(cat => {
@@ -170,7 +201,7 @@ export default function ReportsView() {
         <div className="grid grid-cols-3 gap-2 text-center">
           <div>
             <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-              Cash IN
+              {inLabel}
             </div>
             <div className="num font-bold text-base mt-0.5" style={{ color: 'var(--emerald)' }}>
               {inr(inc)}
@@ -178,7 +209,7 @@ export default function ReportsView() {
           </div>
           <div className="border-x border-[var(--border)]">
             <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-              Cash OUT
+              {outLabel}
             </div>
             <div className="num font-bold text-base mt-0.5" style={{ color: 'var(--rose)' }}>
               {inr(out)}
@@ -203,7 +234,7 @@ export default function ReportsView() {
       <Card className="p-4">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="text-xs font-semibold text-[var(--foreground)]">
-            Cash IN vs Cash OUT
+            {inLabel} vs {outLabel}
             {effectiveCategory !== 'all' ? ` · ${effectiveCategory}` : ''}
           </div>
           <div className="flex items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
@@ -261,8 +292,8 @@ export default function ReportsView() {
           value={statTab}
           onChange={setStatTab}
           options={[
-            { v: 'in', label: 'Cash IN Breakdown', color: 'var(--emerald)' },
-            { v: 'out', label: 'Cash OUT Breakdown', color: 'var(--rose)' },
+            { v: 'in', label: `${inLabel} Breakdown`, color: 'var(--emerald)' },
+            { v: 'out', label: `${outLabel} Breakdown`, color: 'var(--rose)' },
           ]}
         />
         <Seg
@@ -279,8 +310,8 @@ export default function ReportsView() {
       {tabRows.length === 0 ? (
         <EmptyState
           icon={<BarChart3 size={20} />}
-          title={`No ${k === 'in' ? 'Cash IN' : 'Cash OUT'} in this period`}
-          description="Try switching to another month or time range above."
+          title={`No ${k === 'in' ? inLabel : outLabel} in this period`}
+          description="Try switching to another month, purpose, or time range above."
         />
       ) : groupBy === 'category' ? (
         <div className="space-y-2">
@@ -336,13 +367,17 @@ export default function ReportsView() {
           {partyEntries.map(item => {
             const pct = tot > 0 ? Math.round((item.total / tot) * 100) : 0;
             return (
-              <Card key={`${item.category}::${item.party}`} className="p-3.5">
+              <Card key={item.party.toLowerCase()} className="p-3.5">
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                     <span className="font-semibold text-sm text-[var(--foreground)] truncate">
                       {item.party}
                     </span>
-                    <Badge variant="accent">{item.category}</Badge>
+                    {item.groupsList.map(g => (
+                      <Badge key={g} variant="accent">
+                        {g}
+                      </Badge>
+                    ))}
                     <span className="text-[11px] text-[var(--muted-foreground)]">
                       {pct}% · {item.count} {item.count === 1 ? 'entry' : 'entries'}
                     </span>

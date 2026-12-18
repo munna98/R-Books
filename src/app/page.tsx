@@ -13,7 +13,7 @@ import TransactionDetailPage from '@/components/pages/TransactionDetailPage';
 import QuickGuidePage from '@/components/QuickGuidePage';
 import SyncStatusPage from '@/components/SyncStatusPage';
 import ReceiptViewerPage from '@/components/ReceiptViewerPage';
-import type { Entry, EntryType } from '@/lib/types';
+import type { Entry, EntryKind, EntryType } from '@/lib/types';
 import {
   createDefaultStatementFilters,
   loadSavedStatementFilters,
@@ -63,7 +63,8 @@ export default function App() {
 
   // Unified Entry Sheet state
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [sheetType, setSheetType] = useState<EntryType>('in');
+  const [sheetType, setSheetType] = useState<EntryType>('out');
+  const [sheetKind, setSheetKind] = useState<EntryKind>('regular');
   const [sheetCategory, setSheetCategory] = useState<string>('');
   const [sheetParty, setSheetParty] = useState<string>('');
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
@@ -170,9 +171,15 @@ export default function App() {
     window.dispatchEvent(new Event(THEME_EVENT));
   };
 
-  const openAdd = (type: EntryType = 'in', category = '', party = '') => {
+  const openAdd = (
+    type: EntryType = 'out',
+    category = '',
+    party = '',
+    kind: EntryKind = 'regular'
+  ) => {
     setEditEntry(null);
     setSheetType(type);
+    setSheetKind(kind);
     setSheetCategory(category);
     setSheetParty(party);
     navigate({ sheetOpen: true });
@@ -181,6 +188,7 @@ export default function App() {
   const openEdit = (entry: Entry) => {
     setEditEntry(entry);
     setSheetType(entry.type);
+    setSheetKind(entry.kind === 'debt' ? 'debt' : 'regular');
     setSheetCategory(entry.category);
     setSheetParty(entry.party);
     navigate({ sheetOpen: true });
@@ -290,7 +298,6 @@ export default function App() {
                 preset: 'all',
                 categories: category ? [category] : [],
                 party: party || 'all',
-                partyCategory: party && category ? category : '',
               })
             }
           />
@@ -310,13 +317,14 @@ export default function App() {
       <BottomNav
         view={view}
         setView={nextView => navigate({ view: nextView })}
-        onFab={() => openAdd('in')}
+        onFab={() => openAdd('out', '', '', 'regular')}
       />
 
-      {/* Unified Entry Page (Cash IN / Cash OUT) */}
+      {/* Unified Entry Page (Money IN / Money OUT) */}
       <AddEntryPage
         open={sheetOpen}
         initialType={sheetType}
+        initialKind={sheetKind}
         initialCategory={sheetCategory}
         initialParty={sheetParty}
         editEntry={editEntry}
@@ -335,12 +343,11 @@ export default function App() {
         onClose={closeDetail}
         onEdit={openEdit}
         onViewReceipt={entry => navigate({ receiptEntry: entry })}
-        onViewStatement={(category, party) =>
+        onViewStatement={party =>
           openStatement({
             preset: 'all',
-            categories: category ? [category] : [],
+            categories: [],
             party: party || 'all',
-            partyCategory: party && category ? category : '',
           })
         }
       />

@@ -1,5 +1,5 @@
 import { hasEntryReceipt } from './receipts';
-import { formatDDMMYYYY, isoDate, r2 } from './store';
+import { formatDDMMYYYY, getEntryKindLabel, isoDate, r2 } from './store';
 import type { Entry } from './types';
 
 export type DatePreset =
@@ -17,6 +17,7 @@ export type DatePreset =
 
 export type AccountFilter = 'all' | 'Cash' | 'Bank';
 export type TypeFilter = 'all' | 'in' | 'out';
+export type KindFilter = 'all' | 'regular' | 'debt';
 export type BalanceFilter = 'all' | 'get' | 'owe';
 export type ReceiptFilter = 'all' | 'with' | 'without';
 export type StatementSort = 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
@@ -26,11 +27,11 @@ export interface StatementFilterState {
   selectedMonth: string; // YYYY-MM, used for 'this_month', 'last_month', 'month'
   customStart: string;
   customEnd: string;
-  categories: string[]; // empty => all categories
-  party: string; // 'all' => all accounts/parties
-  partyCategory: string; // optional category scope for party when categories is empty
+  categories: string[]; // empty => all groups
+  party: string; // 'all' => all accounts
   account: AccountFilter;
   type: TypeFilter;
+  kind: KindFilter;
   balanceFilter: BalanceFilter;
   receipt: ReceiptFilter;
   search: string;
@@ -43,7 +44,7 @@ export interface StatementEntryRow extends Entry {
   filteredRunningBalance?: number;
 }
 
-export const STATEMENT_FILTERS_STORAGE_KEY = 'rbooks-statement-filters-v1';
+export const STATEMENT_FILTERS_STORAGE_KEY = 'rbooks-statement-filters-v2';
 
 export function createDefaultStatementFilters(todayStr = isoDate()): StatementFilterState {
   const currentMonth = todayStr.slice(0, 7);
@@ -54,9 +55,9 @@ export function createDefaultStatementFilters(todayStr = isoDate()): StatementFi
     customEnd: todayStr,
     categories: [],
     party: 'all',
-    partyCategory: '',
     account: 'all',
     type: 'all',
+    kind: 'all',
     balanceFilter: 'all',
     receipt: 'all',
     search: '',
@@ -76,6 +77,7 @@ export function loadSavedStatementFilters(todayStr = isoDate()): StatementFilter
     return {
       ...defaults,
       ...parsed,
+      kind: parsed.kind === 'regular' || parsed.kind === 'debt' ? parsed.kind : 'all',
       categories: Array.isArray(parsed.categories)
         ? parsed.categories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
         : defaults.categories,
@@ -253,6 +255,7 @@ export function countActiveStatementFilters(filters: StatementFilterState): numb
   if (filters.party !== 'all') count++;
   if (filters.account !== 'all') count++;
   if (filters.type !== 'all') count++;
+  if (filters.kind !== 'all') count++;
   if (filters.receipt !== 'all') count++;
   if (filters.search.trim().length > 0) count++;
   if (filters.minAmount.trim() !== '' || filters.maxAmount.trim() !== '') count++;
@@ -268,18 +271,14 @@ export function computeFilteredStatement(
 
   const selectedCatKeys = new Set(filters.categories.map(c => c.trim().toLowerCase()));
   const partyKey = filters.party !== 'all' ? filters.party.trim().toLowerCase() : '';
-  const partyCatKey = filters.partyCategory.trim().toLowerCase();
 
   const matchesLedgerScope = (e: Entry): boolean => {
     const entryCatKey = (e.category || 'General').trim().toLowerCase();
     if (selectedCatKeys.size > 0 && !selectedCatKeys.has(entryCatKey)) {
       return false;
     }
-    if (partyKey) {
-      if (e.party.trim().toLowerCase() !== partyKey) return false;
-      if (selectedCatKeys.size === 0 && partyCatKey && entryCatKey !== partyCatKey) {
-        return false;
-      }
+    if (partyKey && e.party.trim().toLowerCase() !== partyKey) {
+      return false;
     }
     if (filters.account !== 'all' && e.account !== filters.account) {
       return false;
@@ -296,6 +295,7 @@ export function computeFilteredStatement(
   // Running ledger balance is exact when no partial row-level filters are hiding entries within the period.
   const hasLedgerBalance =
     filters.type === 'all' &&
+    filters.kind === 'all' &&
     filters.receipt === 'all' &&
     !searchQ &&
     !hasValidMin &&
@@ -323,6 +323,9 @@ export function computeFilteredStatement(
     if (!matchesLedgerScope(e)) continue;
     if (filters.type !== 'all' && e.type !== filters.type) continue;
 
+    const entryKind = e.kind === 'debt' ? 'debt' : 'regular';
+    if (filters.kind !== 'all' && entryKind !== filters.kind) continue;
+
     if (filters.receipt === 'with' && !hasEntryReceipt(e)) continue;
     if (filters.receipt === 'without' && hasEntryReceipt(e)) continue;
 
@@ -330,7 +333,8 @@ export function computeFilteredStatement(
     if (hasValidMax && maxAmt !== null && e.amount > maxAmt) continue;
 
     if (searchQ) {
-      const haystack = `${e.party} ${e.category || 'General'} ${e.note || ''} ${e.account} ${e.amount}`.toLowerCase();
+      const kindLabel = getEntryKindLabel(e.type, entryKind);
+      const haystack = `${e.party} ${e.category || 'General'} ${kindLabel} ${e.note || ''} ${e.account} ${e.amount}`.toLowerCase();
       if (!haystack.includes(searchQ)) continue;
     }
 
@@ -338,10 +342,11 @@ export function computeFilteredStatement(
       running = r2(running + (e.type === 'in' ? e.amount : -e.amount));
       chronologicalPeriodEntries.push({
         ...e,
+        kind: entryKind,
         filteredRunningBalance: running,
       });
     } else {
-      chronologicalPeriodEntries.push({ ...e });
+      chronologicalPeriodEntries.push({ ...e, kind: entryKind });
     }
   }
 

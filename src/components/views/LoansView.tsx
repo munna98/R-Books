@@ -22,25 +22,40 @@ import {
 } from 'lucide-react';
 import { useKhata } from '@/context/KhataContext';
 import { hasEntryReceipt } from '@/lib/receipts';
-import { formatDDMMYYYY, inr, isOwnerParty } from '@/lib/store';
+import {
+  DEFAULT_CATEGORY,
+  formatDDMMYYYY,
+  getEntryKindLabel,
+  inr,
+  isOwnerParty,
+} from '@/lib/store';
 import { sharePartyPdfToWhatsApp } from '@/lib/partyPdf';
 import { Badge, Button, Card, ConfirmPage, EmptyState, Seg } from '@/components/ui';
 import AddPartyPage, { type LedgerCreateMode } from '@/components/pages/AddPartyPage';
-import type { CategorySummary, Entry, EntryType, PartySummary } from '@/lib/types';
+import type { CategorySummary, Entry, EntryKind, EntryType, PartySummary } from '@/lib/types';
 
-function formatNetLabel(netVal: number, isOwner: boolean): string {
-  if (Math.abs(netVal) < 0.005) return 'Settled';
-  if (isOwner) {
-    return netVal < 0 ? `Biz owes ${inr(-netVal)}` : `You owe ${inr(netVal)}`;
+function formatDebtNetLabel(party: PartySummary, isOwner: boolean): string {
+  const hasAnyDebt = party.debtIn > 0 || party.debtOut > 0;
+  if (Math.abs(party.debtNet) < 0.005) {
+    return hasAnyDebt ? 'Loan settled' : 'No loan due';
   }
-  return netVal > 0 ? `Owes you ${inr(netVal)}` : `You owe ${inr(Math.abs(netVal))}`;
+  if (isOwner) {
+    return party.debtNet < 0
+      ? `Biz owes ${inr(-party.debtNet)}`
+      : `You owe ${inr(party.debtNet)}`;
+  }
+  return party.debtNet > 0
+    ? `Owes you ${inr(party.debtNet)}`
+    : `You owe ${inr(Math.abs(party.debtNet))}`;
 }
 
-function netColor(netVal: number, isOwner: boolean): string {
-  if (Math.abs(netVal) < 0.005) return 'var(--emerald)';
-  if (isOwner) return netVal < 0 ? 'var(--emerald)' : 'var(--rose)';
-  return netVal > 0 ? 'var(--emerald)' : 'var(--rose)';
+function debtNetColor(debtNet: number, isOwner: boolean): string {
+  if (Math.abs(debtNet) < 0.005) return 'var(--muted-foreground)';
+  if (isOwner) return debtNet < 0 ? 'var(--emerald)' : 'var(--rose)';
+  return debtNet > 0 ? 'var(--emerald)' : 'var(--rose)';
 }
+
+type AccountFilterTab = 'all' | 'owe_you' | 'you_owe';
 
 export default function LoansView({
   openAdd,
@@ -48,7 +63,7 @@ export default function LoansView({
   onViewReceipt,
   onOpenStatement,
 }: {
-  openAdd: (type: EntryType, category?: string, party?: string) => void;
+  openAdd: (type: EntryType, category?: string, party?: string, kind?: EntryKind) => void;
   openEdit: (entry: Entry) => void;
   onViewReceipt?: (entry: Entry) => void;
   onOpenStatement?: (category?: string, party?: string) => void;
@@ -56,40 +71,36 @@ export default function LoansView({
   const { categories, parties, deleteEntry, deleteCategory, deleteParty } = useKhata();
   const [subView, setSubView] = useState<'accounts' | 'groups'>('accounts');
   const [groupSearch, setGroupSearch] = useState('');
-  const [selectedCatKey, setSelectedCatKey] = useState<string>('all');
+  const [accountFilter, setAccountFilter] = useState<AccountFilterTab>('all');
   const [openPartyKey, setOpenPartyKey] = useState<string | null>(null);
   const [armEntryId, setArmEntryId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [addMode, setAddMode] = useState<LedgerCreateMode>('party');
-  const [addInitialCategory, setAddInitialCategory] = useState('');
   const [editPartyTarget, setEditPartyTarget] = useState<PartySummary | null>(null);
   const [partyToDelete, setPartyToDelete] = useState<PartySummary | null>(null);
   const [categoryToDelete, setCategoryToDelete] = useState<CategorySummary | null>(null);
   const [copiedCatKey, setCopiedCatKey] = useState<string | null>(null);
 
-  const activeCategory = useMemo(
-    () =>
-      selectedCatKey === 'all'
-        ? null
-        : categories.find(c => c.key === selectedCatKey) || null,
-    [categories, selectedCatKey]
-  );
-
-  // Scope parties to selected category (or all parties)
   const scopedParties = useMemo(() => {
-    const base = activeCategory ? activeCategory.parties : parties;
+    const base =
+      accountFilter === 'owe_you'
+        ? parties.filter(p => !isOwnerParty(p.key) && p.debtNet > 0.004)
+        : accountFilter === 'you_owe'
+        ? parties.filter(p => !isOwnerParty(p.key) && p.debtNet < -0.004)
+        : parties;
+
     return [...base].sort((a, b) => {
       const aOwner = isOwnerParty(a.key);
       const bOwner = isOwnerParty(b.key);
       if (aOwner !== bOwner) return aOwner ? -1 : 1;
       return (
+        Math.abs(b.debtNet) - Math.abs(a.debtNet) ||
         b.count - a.count ||
-        Math.abs(b.net) - Math.abs(a.net) ||
         a.name.localeCompare(b.name)
       );
     });
-  }, [activeCategory, parties]);
+  }, [parties, accountFilter]);
 
   const q = search.trim().toLowerCase();
   const filteredParties = useMemo(() => {
@@ -97,7 +108,7 @@ export default function LoansView({
     return scopedParties.filter(
       p =>
         p.name.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
+        p.groups.some(g => g.toLowerCase().includes(q)) ||
         (p.phone && p.phone.includes(q))
     );
   }, [scopedParties, q]);
@@ -108,9 +119,18 @@ export default function LoansView({
     return categories.filter(
       c =>
         c.name.toLowerCase().includes(gq) ||
-        c.parties.some(p => p.name.toLowerCase().includes(gq))
+        c.accountNames.some(a => a.toLowerCase().includes(gq))
     );
   }, [categories, gq]);
+
+  const oweYouCount = useMemo(
+    () => parties.filter(p => !isOwnerParty(p.key) && p.debtNet > 0.004).length,
+    [parties]
+  );
+  const youOweCount = useMemo(
+    () => parties.filter(p => !isOwnerParty(p.key) && p.debtNet < -0.004).length,
+    [parties]
+  );
 
   function handleDelEntry(id: number) {
     if (armEntryId !== id) {
@@ -121,43 +141,35 @@ export default function LoansView({
     setArmEntryId(null);
   }
 
-  function openCreateSheet(mode: LedgerCreateMode, initialCategory = '') {
+  function openCreateSheet(mode: LedgerCreateMode) {
     setEditPartyTarget(null);
     setAddMode(mode);
-    setAddInitialCategory(initialCategory);
     setAddSheetOpen(true);
   }
 
   function openEditAccountSheet(party: PartySummary) {
     setEditPartyTarget(party);
     setAddMode('party');
-    setAddInitialCategory(party.category);
     setAddSheetOpen(true);
   }
 
   function copyCategorySummary(cat: CategorySummary) {
-    const settled = Math.abs(cat.net) < 0.005;
-    const partyLines =
-      cat.parties.length > 0
-        ? '\nAccounts:\n' +
-          cat.parties
-            .map(
-              p =>
-                `  • ${p.name}: ${formatNetLabel(p.net, isOwnerParty(p.key))} (${p.count} entries)`
-            )
-            .join('\n')
-        : '';
-
+    const netText =
+      Math.abs(cat.net) < 0.005
+        ? '₹0'
+        : cat.net > 0
+        ? `+${inr(cat.net)}`
+        : `-${inr(Math.abs(cat.net))}`;
     const text =
-      `Group Statement: ${cat.name}\n` +
+      `Group Summary: ${cat.name}\n` +
       `---------------------------\n` +
-      `Total Paid: ${inr(cat.totalOut)}\n` +
-      `Total Got: ${inr(cat.totalIn)}\n` +
-      `Net Balance: ${
-        settled ? 'Settled' : cat.net > 0 ? `+${inr(cat.net)}` : `-${inr(Math.abs(cat.net))}`
-      }\n` +
-      `Accounts: ${cat.parties.length} · Entries: ${cat.count}` +
-      partyLines;
+      `Expenses: ${inr(cat.regularOut)}\n` +
+      `Income: ${inr(cat.regularIn)}\n` +
+      (cat.debtOut > 0 || cat.debtIn > 0
+        ? `Loans Given: ${inr(cat.debtOut)} · Loans Got: ${inr(cat.debtIn)}\n`
+        : '') +
+      `Net Flow: ${netText}\n` +
+      `Accounts used: ${cat.accountNames.length} · Entries: ${cat.count}`;
 
     if (navigator.clipboard) {
       navigator.clipboard.writeText(text);
@@ -176,8 +188,8 @@ export default function LoansView({
           </h1>
           <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-0">
             {subView === 'groups'
-              ? `${categories.length} ${categories.length === 1 ? 'group' : 'groups'} organizing ${parties.length} ${parties.length === 1 ? 'account' : 'accounts'}`
-              : `${parties.length} ${parties.length === 1 ? 'account' : 'accounts'} across ${categories.length} ${categories.length === 1 ? 'group' : 'groups'} · Tap any account to view ledger`}
+              ? `${categories.length} ${categories.length === 1 ? 'group' : 'groups'} (e.g. Home, Business) for tagging transactions`
+              : `${parties.length} ${parties.length === 1 ? 'account' : 'accounts'} · Expenses and Loans tracked separately`}
           </p>
         </div>
       </div>
@@ -196,7 +208,6 @@ export default function LoansView({
 
       {subView === 'groups' ? (
         <div className="space-y-4">
-          {/* Primary Action: Create New Group */}
           <Button
             variant="default"
             size="lg"
@@ -207,7 +218,6 @@ export default function LoansView({
             <span>Create New Group</span>
           </Button>
 
-          {/* Group Search Bar */}
           {categories.length > 0 && (
             <div className="relative flex items-center">
               <Search
@@ -217,7 +227,7 @@ export default function LoansView({
               <input
                 value={groupSearch}
                 onChange={e => setGroupSearch(e.target.value)}
-                placeholder="Search groups or accounts inside..."
+                placeholder="Search groups (e.g. Home, Business)..."
                 className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
               />
               {groupSearch && (
@@ -233,12 +243,11 @@ export default function LoansView({
             </div>
           )}
 
-          {/* Groups List */}
           {categories.length === 0 ? (
             <EmptyState
               icon={<FolderKanban size={22} />}
               title="No groups created yet"
-              description="Create groups like Customers, Suppliers, Staff, or Expenses to organize your accounts."
+              description="Create groups like Home, Business, or Travel to tag your expenses, income, and loans."
               action={
                 <Button
                   variant="default"
@@ -254,7 +263,7 @@ export default function LoansView({
             <EmptyState
               icon={<Search size={20} />}
               title="No matching groups"
-              description="Try a different group name or account name."
+              description="Try a different group name."
               action={
                 <Button variant="outline" size="sm" onClick={() => setGroupSearch('')}>
                   Clear search
@@ -265,7 +274,8 @@ export default function LoansView({
             <div className="space-y-3">
               {filteredGroups.map(group => {
                 const isCopied = copiedCatKey === group.key;
-                const settled = Math.abs(group.net) < 0.005;
+                const isGeneral = group.key === DEFAULT_CATEGORY.toLowerCase();
+                const hasLoans = group.debtOut > 0 || group.debtIn > 0;
                 return (
                   <Card key={group.key} className="p-3.5 space-y-3">
                     <div className="flex items-start justify-between gap-2">
@@ -278,9 +288,12 @@ export default function LoansView({
                             {group.name}
                           </div>
                           <div className="text-[11px] text-[var(--muted-foreground)]">
-                            {group.parties.length}{' '}
-                            {group.parties.length === 1 ? 'account' : 'accounts'} ·{' '}
                             {group.count} {group.count === 1 ? 'entry' : 'entries'}
+                            {group.accountNames.length > 0
+                              ? ` · ${group.accountNames.length} ${
+                                  group.accountNames.length === 1 ? 'account' : 'accounts'
+                                }`
+                              : ''}
                           </div>
                         </div>
                       </div>
@@ -312,51 +325,54 @@ export default function LoansView({
                           <span>{isCopied ? 'Copied' : 'Copy'}</span>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setCategoryToDelete(group)}
-                          title={`Delete Group ${group.name}`}
-                          aria-label={`Delete Group ${group.name}`}
-                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] transition-colors"
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        {!isGeneral && (
+                          <button
+                            type="button"
+                            onClick={() => setCategoryToDelete(group)}
+                            title={`Delete Group ${group.name}`}
+                            aria-label={`Delete Group ${group.name}`}
+                            className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] transition-colors"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
                       </div>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 bg-[var(--background)] border border-[var(--border)] rounded-xl p-2.5 text-center">
                       <div>
                         <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                          Paid Out
+                          Expenses
                         </div>
                         <div className="num font-bold text-sm mt-0.5" style={{ color: 'var(--rose)' }}>
-                          {inr(group.totalOut)}
+                          {inr(group.regularOut)}
                         </div>
                       </div>
                       <div className="border-x border-[var(--border)]">
                         <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                          Got In
+                          Income
                         </div>
                         <div className="num font-bold text-sm mt-0.5" style={{ color: 'var(--emerald)' }}>
-                          {inr(group.totalIn)}
+                          {inr(group.regularIn)}
                         </div>
                       </div>
                       <div>
                         <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                          Net
+                          Net Flow
                         </div>
                         <div
                           className="num font-bold text-sm mt-0.5"
                           style={{
-                            color: settled
-                              ? 'var(--emerald)'
-                              : group.net > 0
-                              ? 'var(--emerald)'
-                              : 'var(--rose)',
+                            color:
+                              Math.abs(group.net) < 0.005
+                                ? 'var(--muted-foreground)'
+                                : group.net > 0
+                                ? 'var(--emerald)'
+                                : 'var(--rose)',
                           }}
                         >
-                          {settled
-                            ? 'Settled'
+                          {Math.abs(group.net) < 0.005
+                            ? '₹0'
                             : group.net > 0
                             ? `+${inr(group.net)}`
                             : `-${inr(Math.abs(group.net))}`}
@@ -364,29 +380,14 @@ export default function LoansView({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => openCreateSheet('party', group.name)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-foreground)] hover:underline"
-                      >
-                        <UserPlus size={13} />
-                        <span>Add Account</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCatKey(group.key);
-                          setCopiedCatKey(null);
-                          setSubView('accounts');
-                        }}
-                        className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--muted)] text-[var(--foreground)] hover:opacity-90 transition-opacity"
-                      >
-                        <Users size={12} />
-                        <span>View Accounts ({group.parties.length})</span>
-                      </button>
-                    </div>
+                    {hasLoans && (
+                      <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)] px-0.5">
+                        <span>Loans in {group.name}:</span>
+                        <span className="num font-medium text-[var(--foreground)]">
+                          Given {inr(group.debtOut)} · Got {inr(group.debtIn)}
+                        </span>
+                      </div>
+                    )}
                   </Card>
                 );
               })}
@@ -395,355 +396,234 @@ export default function LoansView({
         </div>
       ) : (
         <>
-
-      {/* Primary Action: Add New Account (Categories are secondary tags/filters) */}
-      <Button
-        variant="default"
-        size="lg"
-        className="w-full"
-        onClick={() => openCreateSheet('party', activeCategory?.name || '')}
-      >
-        <UserPlus size={16} />
-        <span>
-          {activeCategory ? `Add Account to ${activeCategory.name}` : 'Add New Account'}
-        </span>
-      </Button>
-
-      {/* Group Filter Chips — How you classify & treat different parties */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-            Filter by Group
-          </span>
+          {/* Primary Action: Add New Account */}
           <Button
-            variant="outline"
-            size="xs"
-            onClick={() => openCreateSheet('category')}
+            variant="default"
+            size="lg"
+            className="w-full"
+            onClick={() => openCreateSheet('party')}
           >
-            <Plus size={12} />
-            <span>New Group</span>
+            <UserPlus size={16} />
+            <span>Add New Account</span>
           </Button>
-        </div>
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCatKey('all');
-              setCopiedCatKey(null);
-            }}
-            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-              !activeCategory
-                ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-            }`}
-          >
-            <span>All Accounts</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                !activeCategory
-                  ? 'bg-white/20 text-[var(--primary-foreground)]'
-                  : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
-              }`}
-            >
-              {parties.length}
-            </span>
-          </button>
 
-          {categories.map(cat => {
-            const isSelected = activeCategory?.key === cat.key;
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => {
-                  setSelectedCatKey(cat.key);
-                  setCopiedCatKey(null);
-                }}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                  isSelected
-                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                    : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                }`}
-              >
-                <span>{cat.name}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                    isSelected
-                      ? 'bg-white/20 text-[var(--primary-foreground)]'
-                      : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
+          {/* Debt Balance Filter Chips */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+            {(
+              [
+                { v: 'all', label: 'All Accounts', count: parties.length },
+                { v: 'owe_you', label: 'Owes You', count: oweYouCount },
+                { v: 'you_owe', label: 'You Owe', count: youOweCount },
+              ] as { v: AccountFilterTab; label: string; count: number }[]
+            ).map(tab => {
+              const active = accountFilter === tab.v;
+              return (
+                <button
+                  key={tab.v}
+                  type="button"
+                  onClick={() => setAccountFilter(tab.v)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                    active
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
                   }`}
                 >
-                  {cat.parties.length}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                  <span>{tab.label}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                      active
+                        ? 'bg-white/20 text-[var(--primary-foreground)]'
+                        : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-      {/* Selected Category Summary & Management Bar */}
-      {activeCategory && (
-        <Card className="p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <FolderKanban size={14} className="text-[var(--accent-foreground)] shrink-0" />
-                <span className="font-semibold text-sm text-[var(--foreground)] truncate">
-                  {activeCategory.name}
-                </span>
-              </div>
-              <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                {activeCategory.parties.length}{' '}
-                {activeCategory.parties.length === 1 ? 'account' : 'accounts'} ·{' '}
-                {activeCategory.count} {activeCategory.count === 1 ? 'entry' : 'entries'}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {onOpenStatement && (
+          {/* Search Bar */}
+          {scopedParties.length > 0 && (
+            <div className="relative flex items-center">
+              <Search
+                size={15}
+                className="absolute left-3 text-[var(--muted-foreground)] pointer-events-none"
+              />
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search account, phone, or group..."
+                className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
+              />
+              {search && (
                 <button
                   type="button"
-                  onClick={() => onOpenStatement(activeCategory.name)}
-                  title={`View statement for ${activeCategory.name}`}
-                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+                  onClick={() => setSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 >
-                  <FileText size={12} />
-                  <span>Statement</span>
+                  <X size={14} />
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={() => copyCategorySummary(activeCategory)}
-                className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
-              >
-                {copiedCatKey === activeCategory.key ? (
-                  <CheckCheck size={12} className="text-[var(--emerald)]" />
-                ) : (
-                  <Copy size={12} />
-                )}
-                <span>{copiedCatKey === activeCategory.key ? 'Copied' : 'Copy'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCategoryToDelete(activeCategory)}
-                title={`Delete Group ${activeCategory.name}`}
-                aria-label={`Delete Group ${activeCategory.name}`}
-                className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] transition-colors"
-              >
-                <Trash2 size={12} />
-              </button>
             </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 bg-[var(--background)] border border-[var(--border)] rounded-xl p-2.5 text-center">
-            <div>
-              <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                Paid Out
-              </div>
-              <div className="num font-bold text-sm mt-0.5" style={{ color: 'var(--rose)' }}>
-                {inr(activeCategory.totalOut)}
-              </div>
-            </div>
-            <div className="border-x border-[var(--border)]">
-              <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                Got In
-              </div>
-              <div className="num font-bold text-sm mt-0.5" style={{ color: 'var(--emerald)' }}>
-                {inr(activeCategory.totalIn)}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                Net
-              </div>
-              <div
-                className="num font-bold text-sm mt-0.5"
-                style={{
-                  color:
-                    Math.abs(activeCategory.net) < 0.005
-                      ? 'var(--emerald)'
-                      : activeCategory.net > 0
-                      ? 'var(--emerald)'
-                      : 'var(--rose)',
-                }}
-              >
-                {Math.abs(activeCategory.net) < 0.005
-                  ? 'Settled'
-                  : activeCategory.net > 0
-                  ? `+${inr(activeCategory.net)}`
-                  : `-${inr(Math.abs(activeCategory.net))}`}
-              </div>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {/* Search Bar */}
-      {scopedParties.length > 0 && (
-        <div className="relative flex items-center">
-          <Search
-            size={15}
-            className="absolute left-3 text-[var(--muted-foreground)] pointer-events-none"
-          />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder={
-              activeCategory
-                ? `Search accounts in ${activeCategory.name}...`
-                : 'Search account, group, or phone...'
-            }
-            className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/10 transition-all"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              aria-label="Clear search"
-              className="absolute right-2.5 p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            >
-              <X size={14} />
-            </button>
           )}
-        </div>
-      )}
 
-      {/* Accounts List */}
-      {scopedParties.length === 0 ? (
-        <EmptyState
-          icon={<Users size={22} />}
-          title={
-            activeCategory
-              ? `No accounts in "${activeCategory.name}" yet`
-              : 'No accounts added yet'
-          }
-          description={
-            activeCategory
-              ? `Add customers, suppliers, expenses, or contacts under "${activeCategory.name}" to track their balance.`
-              : 'Add an account (like a customer, supplier, expense, or staff member) to start tracking balances.'
-          }
-          action={
-            <Button
-              variant="default"
-              size="md"
-              onClick={() => openCreateSheet('party', activeCategory?.name || '')}
-            >
-              <Plus size={15} />
-              Add first account
-            </Button>
-          }
-        />
-      ) : filteredParties.length === 0 ? (
-        <EmptyState
-          icon={<Search size={20} />}
-          title="No matching accounts"
-          description="Try a different account name, group, or phone number."
-          action={
-            <Button variant="outline" size="sm" onClick={() => setSearch('')}>
-              Clear search
-            </Button>
-          }
-        />
-      ) : (
-        <div className="space-y-2.5">
-          {filteredParties.map(party => {
-            const owner = isOwnerParty(party.key);
-            const isPartyOpen = openPartyKey === party.compositeKey;
-            const hue = [...party.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
+          {/* Accounts List */}
+          {scopedParties.length === 0 ? (
+            <EmptyState
+              icon={<Users size={22} />}
+              title={
+                accountFilter === 'owe_you'
+                  ? 'Nobody owes you a loan right now'
+                  : accountFilter === 'you_owe'
+                  ? 'You owe nobody right now'
+                  : 'No accounts added yet'
+              }
+              description={
+                accountFilter !== 'all'
+                  ? 'Expenses and income do not create loans — only Loan / Debt entries appear here.'
+                  : 'Add an account (like Driver, Rahul, Supermarket) to record expenses, income, or loans.'
+              }
+              action={
+                accountFilter !== 'all' ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setAccountFilter('all')}
+                  >
+                    Show all accounts
+                  </Button>
+                ) : (
+                  <Button
+                    variant="default"
+                    size="md"
+                    onClick={() => openCreateSheet('party')}
+                  >
+                    <Plus size={15} />
+                    Add first account
+                  </Button>
+                )
+              }
+            />
+          ) : filteredParties.length === 0 ? (
+            <EmptyState
+              icon={<Search size={20} />}
+              title="No matching accounts"
+              description="Try a different account name, phone number, or group."
+              action={
+                <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+                  Clear search
+                </Button>
+              }
+            />
+          ) : (
+            <div className="space-y-2.5">
+              {filteredParties.map(party => {
+                const owner = isOwnerParty(party.key);
+                const isPartyOpen = openPartyKey === party.key;
+                const hue = [...party.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
 
-            return (
-              <Card
-                key={party.compositeKey}
-                className={isPartyOpen ? 'border-[var(--ring)]' : ''}
-              >
-                {/* Clean Uncluttered Account Card Header */}
-                <div
-                  onClick={() =>
-                    setOpenPartyKey(isPartyOpen ? null : party.compositeKey)
-                  }
-                  className="flex items-center justify-between gap-3 p-3.5 cursor-pointer hover:bg-[var(--muted)]/35 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                return (
+                  <Card
+                    key={party.key}
+                    className={isPartyOpen ? 'border-[var(--ring)]' : ''}
+                  >
                     <div
-                      className="w-10 h-10 rounded-xl grid place-items-center font-bold text-sm shrink-0"
-                      style={{
-                        background: `hsl(${hue} 58% 50% / 0.14)`,
-                        color: `hsl(${hue} 58% 40%)`,
-                      }}
+                      onClick={() =>
+                        setOpenPartyKey(isPartyOpen ? null : party.key)
+                      }
+                      className="flex items-center justify-between gap-3 p-3.5 cursor-pointer hover:bg-[var(--muted)]/35 transition-colors"
                     >
-                      {party.name[0]?.toUpperCase() || 'A'}
-                    </div>
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div
+                          className="w-10 h-10 rounded-xl grid place-items-center font-bold text-sm shrink-0"
+                          style={{
+                            background: `hsl(${hue} 58% 50% / 0.14)`,
+                            color: `hsl(${hue} 58% 40%)`,
+                          }}
+                        >
+                          {party.name[0]?.toUpperCase() || 'A'}
+                        </div>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-semibold text-sm text-[var(--foreground)] truncate">
-                          {party.name}
-                        </span>
-                        {owner && <Badge variant="accent">Owner</Badge>}
-                        {!activeCategory && <Badge variant="secondary">{party.category}</Badge>}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-sm text-[var(--foreground)] truncate">
+                              {party.name}
+                            </span>
+                            {owner && <Badge variant="accent">Owner</Badge>}
+                          </div>
+
+                          <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)] mt-0.5 flex-wrap">
+                            <span>
+                              {party.count} {party.count === 1 ? 'entry' : 'entries'}
+                            </span>
+                            {party.groups.length > 0 && (
+                              <span className="truncate">
+                                · {party.groups.join(', ')}
+                              </span>
+                            )}
+                            {party.phone && (
+                              <a
+                                href={`tel:${party.phone}`}
+                                onClick={e => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-[var(--accent-foreground)] hover:underline"
+                              >
+                                <Phone size={10} />
+                                {party.phone}
+                              </a>
+                            )}
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)] mt-0.5 flex-wrap">
-                        <span>
-                          {party.count} {party.count === 1 ? 'entry' : 'entries'}
-                        </span>
-                        {party.phone && (
-                          <a
-                            href={`tel:${party.phone}`}
-                            onClick={e => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 text-[var(--accent-foreground)] hover:underline"
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <div
+                            className="num text-xs font-bold"
+                            style={{ color: debtNetColor(party.debtNet, owner) }}
                           >
-                            <Phone size={10} />
-                            {party.phone}
-                          </a>
-                        )}
+                            {formatDebtNetLabel(party, owner)}
+                          </div>
+                          {party.regularOut > 0 && (
+                            <div className="num text-[10px] text-[var(--muted-foreground)] mt-0.5">
+                              Exp {inr(party.regularOut)}
+                            </div>
+                          )}
+                        </div>
+
+                        <ChevronDown
+                          size={15}
+                          className={`text-[var(--muted-foreground)] transition-transform duration-150 ${
+                            isPartyOpen ? 'rotate-180' : ''
+                          }`}
+                        />
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className="num text-xs font-bold text-right"
-                      style={{ color: netColor(party.net, owner) }}
-                    >
-                      {formatNetLabel(party.net, owner)}
-                    </span>
-
-                    <ChevronDown
-                      size={15}
-                      className={`text-[var(--muted-foreground)] transition-transform duration-150 ${
-                        isPartyOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                {/* Expanded Account Ledger & Actions */}
-                {isPartyOpen && (
-                  <PartyLedger
-                    party={party}
-                    isOwner={owner}
-                    armEntryId={armEntryId}
-                    onDelEntry={handleDelEntry}
-                    openAdd={openAdd}
-                    openEdit={openEdit}
-                    onViewReceipt={onViewReceipt}
-                    onEditAccount={() => openEditAccountSheet(party)}
-                    onOpenStatement={
-                      onOpenStatement
-                        ? () => onOpenStatement(party.category, party.name)
-                        : undefined
-                    }
-                    onRequestDeleteAccount={() => setPartyToDelete(party)}
-                  />
-                )}
-              </Card>
-            );
-          })}
-        </div>
-      )}
+                    {isPartyOpen && (
+                      <PartyLedger
+                        party={party}
+                        isOwner={owner}
+                        armEntryId={armEntryId}
+                        onDelEntry={handleDelEntry}
+                        openAdd={openAdd}
+                        openEdit={openEdit}
+                        onViewReceipt={onViewReceipt}
+                        onEditAccount={() => openEditAccountSheet(party)}
+                        onOpenStatement={
+                          onOpenStatement
+                            ? () => onOpenStatement(undefined, party.name)
+                            : undefined
+                        }
+                        onRequestDeleteAccount={() => setPartyToDelete(party)}
+                      />
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </>
       )}
 
@@ -751,17 +631,12 @@ export default function LoansView({
       <AddPartyPage
         open={addSheetOpen}
         initialMode={addMode}
-        initialCategory={addInitialCategory}
         editParty={editPartyTarget}
-        onEdited={(nextCat, nextName) => {
-          setOpenPartyKey(`${nextCat.trim().toLowerCase()}::${nextName.trim().toLowerCase()}`);
-          if (selectedCatKey !== 'all') {
-            setSelectedCatKey(nextCat.trim().toLowerCase());
-          }
+        onEdited={nextName => {
+          setOpenPartyKey(nextName.trim().toLowerCase());
         }}
         onClose={() => {
           setAddSheetOpen(false);
-          setAddInitialCategory('');
           setEditPartyTarget(null);
         }}
       />
@@ -781,9 +656,7 @@ export default function LoansView({
             ? `"${partyToDelete.name}" has ${partyToDelete.count} recorded ${
                 partyToDelete.count === 1 ? 'transaction' : 'transactions'
               }. Delete all transactions for this account first before removing it.`
-            : `This will remove "${partyToDelete?.name ?? ''}" from "${
-                partyToDelete?.category ?? ''
-              }". This action cannot be undone.`
+            : `This will remove "${partyToDelete?.name ?? ''}". This action cannot be undone.`
         }
         hideConfirm={Boolean(partyToDelete && partyToDelete.count > 0)}
         cancelLabel={partyToDelete && partyToDelete.count > 0 ? 'Got it' : 'Cancel'}
@@ -791,10 +664,10 @@ export default function LoansView({
         onCancel={() => setPartyToDelete(null)}
         onConfirm={() => {
           if (!partyToDelete || partyToDelete.count > 0) return;
-          if (openPartyKey === partyToDelete.compositeKey) {
+          if (openPartyKey === partyToDelete.key) {
             setOpenPartyKey(null);
           }
-          deleteParty(partyToDelete.category, partyToDelete.name);
+          deleteParty(partyToDelete.name);
           setPartyToDelete(null);
         }}
       />
@@ -804,13 +677,11 @@ export default function LoansView({
         open={Boolean(categoryToDelete)}
         title={categoryToDelete ? `Delete "${categoryToDelete.name}"?` : 'Delete Group?'}
         description={
-          categoryToDelete && categoryToDelete.parties.length > 0
-            ? `This will permanently delete the "${categoryToDelete.name}" group along with its ${
-                categoryToDelete.parties.length
-              } ${categoryToDelete.parties.length === 1 ? 'account' : 'accounts'} and ${
+          categoryToDelete && categoryToDelete.count > 0
+            ? `This will delete the "${categoryToDelete.name}" group and move its ${
                 categoryToDelete.count
-              } ${categoryToDelete.count === 1 ? 'entry' : 'entries'}. This action cannot be undone.`
-            : `This will remove the "${categoryToDelete?.name ?? ''}" group. This action cannot be undone.`
+              } ${categoryToDelete.count === 1 ? 'transaction' : 'transactions'} to "${DEFAULT_CATEGORY}". No accounts or transactions will be deleted.`
+            : `This will remove the "${categoryToDelete?.name ?? ''}" group.`
         }
         confirmLabel="Delete Group"
         onCancel={() => setCategoryToDelete(null)}
@@ -818,7 +689,6 @@ export default function LoansView({
           if (!categoryToDelete) return;
           deleteCategory(categoryToDelete.name);
           setCategoryToDelete(null);
-          setSelectedCatKey('all');
         }}
       />
     </div>
@@ -841,7 +711,7 @@ function PartyLedger({
   isOwner: boolean;
   armEntryId: number | null;
   onDelEntry: (id: number) => void;
-  openAdd: (type: EntryType, category?: string, party?: string) => void;
+  openAdd: (type: EntryType, category?: string, party?: string, kind?: EntryKind) => void;
   openEdit: (entry: Entry) => void;
   onViewReceipt?: (entry: Entry) => void;
   onEditAccount: () => void;
@@ -868,80 +738,106 @@ function PartyLedger({
   }
 
   return (
-    <div className="p-3.5 border-t border-[var(--border)] bg-[var(--background)]/45 space-y-2.5">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-          Group: <strong className="text-[var(--foreground)]">{party.category}</strong>
-        </span>
+    <div className="p-3.5 border-t border-[var(--border)] bg-[var(--background)]/45 space-y-3">
+      {/* Separated Totals: Expenses / Income vs Loan Balance */}
+      <div className="grid grid-cols-3 gap-2 bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5 text-center">
+        <div>
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+            Expenses
+          </div>
+          <div className="num font-bold text-xs sm:text-sm mt-0.5" style={{ color: 'var(--rose)' }}>
+            {inr(party.regularOut)}
+          </div>
+        </div>
+        <div className="border-x border-[var(--border)]">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+            Income
+          </div>
+          <div className="num font-bold text-xs sm:text-sm mt-0.5" style={{ color: 'var(--emerald)' }}>
+            {inr(party.regularIn)}
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+            Loan Status
+          </div>
+          <div
+            className="num font-bold text-xs mt-0.5 truncate"
+            style={{ color: debtNetColor(party.debtNet, isOwner) }}
+          >
+            {formatDebtNetLabel(party, isOwner)}
+          </div>
+        </div>
+      </div>
 
-        <div className="flex items-center gap-1.5">
-          {onOpenStatement && (
-            <button
-              type="button"
-              onClick={onOpenStatement}
-              title={`View statement for ${party.name}`}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors"
-            >
-              <FileText size={11} />
-              <span>Statement</span>
-            </button>
-          )}
-
+      {/* Tools Row */}
+      <div className="flex items-center justify-end gap-1.5 flex-wrap">
+        {onOpenStatement && (
           <button
             type="button"
-            onClick={onEditAccount}
-            title={`Edit ${party.name}`}
+            onClick={onOpenStatement}
+            title={`View statement for ${party.name}`}
             className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors"
           >
-            <Pencil size={11} />
-            <span>Edit</span>
+            <FileText size={11} />
+            <span>Statement</span>
           </button>
+        )}
 
-          <button
-            type="button"
-            onClick={handleSharePdf}
-            disabled={sharingPdf}
-            title="Share statement as PDF in WhatsApp"
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] hover:opacity-90 disabled:opacity-60 transition-opacity"
-          >
-            {shareNote ? (
-              <>
-                <CheckCheck size={12} />
-                <span>{shareNote}</span>
-              </>
-            ) : (
-              <>
-                <Share2 size={12} />
-                <span>{sharingPdf ? 'Creating PDF...' : 'Share'}</span>
-              </>
-            )}
-          </button>
+        <button
+          type="button"
+          onClick={onEditAccount}
+          title={`Edit ${party.name}`}
+          className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors"
+        >
+          <Pencil size={11} />
+          <span>Edit</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={onRequestDeleteAccount}
-            title={
-              party.count > 0
-                ? `Cannot delete ${party.name} (has ${party.count} transactions)`
-                : `Delete Account ${party.name}`
-            }
-            aria-label={`Delete Account ${party.name}`}
-            className={`h-7 w-7 rounded-lg inline-flex items-center justify-center border transition-colors ${
-              party.count > 0
-                ? 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)]/45 hover:bg-[var(--muted)]'
-                : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] hover:bg-[var(--rose-soft)]'
-            }`}
-          >
-            <Trash2 size={12} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleSharePdf}
+          disabled={sharingPdf}
+          title="Share statement as PDF in WhatsApp"
+          className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] hover:opacity-90 disabled:opacity-60 transition-opacity"
+        >
+          {shareNote ? (
+            <>
+              <CheckCheck size={12} />
+              <span>{shareNote}</span>
+            </>
+          ) : (
+            <>
+              <Share2 size={12} />
+              <span>{sharingPdf ? 'Creating PDF...' : 'Share'}</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onRequestDeleteAccount}
+          title={
+            party.count > 0
+              ? `Cannot delete ${party.name} (has ${party.count} transactions)`
+              : `Delete Account ${party.name}`
+          }
+          aria-label={`Delete Account ${party.name}`}
+          className={`h-7 w-7 rounded-lg inline-flex items-center justify-center border transition-colors ${
+            party.count > 0
+              ? 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)]/45 hover:bg-[var(--muted)]'
+              : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--rose)] hover:border-[var(--rose-border)] hover:bg-[var(--rose-soft)]'
+          }`}
+        >
+          <Trash2 size={12} />
+        </button>
       </div>
 
       {/* Action Buttons */}
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={() => openAdd('out', party.category, party.name)}
+          onClick={() => openAdd('out', '', party.name, 'regular')}
           className="py-2 px-2.5 rounded-lg bg-[var(--rose-soft)] border border-[var(--rose-border)] text-[var(--rose)] font-semibold text-xs flex items-center justify-center gap-1.5 hover:opacity-90"
         >
           <ArrowUpRight size={13} />
@@ -949,7 +845,7 @@ function PartyLedger({
         </button>
         <button
           type="button"
-          onClick={() => openAdd('in', party.category, party.name)}
+          onClick={() => openAdd('in', '', party.name, 'regular')}
           className="py-2 px-2.5 rounded-lg bg-[var(--emerald-soft)] border border-[var(--emerald-border)] text-[var(--emerald)] font-semibold text-xs flex items-center justify-center gap-1.5 hover:opacity-90"
         >
           <ArrowDownLeft size={13} />
@@ -966,6 +862,8 @@ function PartyLedger({
         <div className="divide-y divide-[var(--border)]">
           {[...party.items].reverse().map(e => {
             const isIn = e.type === 'in';
+            const isDebt = e.kind === 'debt';
+            const kindLabel = getEntryKindLabel(e.type, e.kind);
             return (
               <div
                 key={e.id}
@@ -973,12 +871,10 @@ function PartyLedger({
               >
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span
-                      className="font-semibold"
-                      style={{ color: isIn ? 'var(--emerald)' : 'var(--rose)' }}
-                    >
-                      {isIn ? 'Cash IN' : 'Cash OUT'}
-                    </span>
+                    <Badge variant={isDebt ? (isIn ? 'income' : 'expense') : 'secondary'}>
+                      {kindLabel}
+                    </Badge>
+                    {e.category && <Badge variant="accent">{e.category}</Badge>}
                     <Badge variant="outline">{e.account}</Badge>
                   </div>
                   <div className="text-[var(--muted-foreground)] text-[11px] mt-0.5 truncate">

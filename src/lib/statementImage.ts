@@ -1,4 +1,4 @@
-import { formatDDMMYYYY, inr } from './store';
+import { formatDDMMYYYY, getEntryKindLabel, inr } from './store';
 import type { Entry } from './types';
 
 export interface StatementImageParams {
@@ -7,6 +7,7 @@ export interface StatementImageParams {
   partyFilter: string;
   accountFilter: string;
   typeFilter: string;
+  kindFilter?: 'all' | 'regular' | 'debt';
   receiptFilter?: 'all' | 'with' | 'without';
   searchQuery?: string;
   minAmount?: string;
@@ -62,6 +63,7 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
     partyFilter,
     accountFilter,
     typeFilter,
+    kindFilter = 'all',
     receiptFilter = 'all',
     searchQuery = '',
     minAmount = '',
@@ -173,6 +175,8 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
   if (partyFilter !== 'all') filtersArr.push(`Account: ${partyFilter}`);
   if (accountFilter !== 'all') filtersArr.push(`Mode: ${accountFilter}`);
   if (typeFilter !== 'all') filtersArr.push(`Type: ${typeFilter.toUpperCase()}`);
+  if (kindFilter === 'regular') filtersArr.push('Purpose: Income & Expense');
+  if (kindFilter === 'debt') filtersArr.push('Purpose: Loans & Debt');
   if (receiptFilter === 'with') filtersArr.push('Receipts: Attached');
   if (receiptFilter === 'without') filtersArr.push('Receipts: Missing');
   if (minAmount.trim() || maxAmount.trim()) {
@@ -339,9 +343,12 @@ export function generateStatementCanvas(params: StatementImageParams): HTMLCanva
       ctx.font = '600 11px system-ui, -apple-system, sans-serif';
       ctx.fillText(formatDDMMYYYY(entry.date), colDateX, midRowY + 4);
 
-      // 2. Party, Category & Note
+      // 2. Party, Purpose, Group & Note
       const baseParty = entry.party || 'Unnamed';
-      const partyText = entry.category ? `${baseParty} • ${entry.category}` : baseParty;
+      const kindLabel = getEntryKindLabel(entry.type, entry.kind);
+      const partyText = entry.category
+        ? `${baseParty} • ${kindLabel} • ${entry.category}`
+        : `${baseParty} • ${kindLabel}`;
       ctx.fillStyle = '#0F172A';
       ctx.font = '600 12px system-ui, -apple-system, sans-serif';
 

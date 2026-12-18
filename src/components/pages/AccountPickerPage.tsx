@@ -2,35 +2,29 @@
 
 import { useMemo, useState } from 'react';
 import { Check, Plus, Search, User, X } from 'lucide-react';
-import { inr } from '@/lib/store';
+import { inr, isOwnerParty } from '@/lib/store';
 import { SubPage } from '@/components/ui';
 import type { PartySummary } from '@/lib/types';
 
 export default function AccountPickerPage({
   open,
   value,
-  selectedCategory,
-  categories,
   parties,
   onSelect,
   onClose,
 }: {
   open: boolean;
   value: string;
-  selectedCategory: string;
-  categories: string[];
   parties: PartySummary[];
-  onSelect: (partyName: string, resolvedCategory?: string) => void;
+  onSelect: (partyName: string) => void;
   onClose: () => void;
 }) {
   if (!open) return null;
 
   return (
     <AccountPickerContent
-      key={`picker-${selectedCategory}-${value}`}
+      key={`picker-${value}`}
       value={value}
-      selectedCategory={selectedCategory}
-      categories={categories}
       parties={parties}
       onSelect={onSelect}
       onClose={onClose}
@@ -40,48 +34,36 @@ export default function AccountPickerPage({
 
 function AccountPickerContent({
   value,
-  selectedCategory,
-  categories,
   parties,
   onSelect,
   onClose,
 }: {
   value: string;
-  selectedCategory: string;
-  categories: string[];
   parties: PartySummary[];
-  onSelect: (partyName: string, resolvedCategory?: string) => void;
+  onSelect: (partyName: string) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [groupFilter, setGroupFilter] = useState(selectedCategory);
-
-  const cleanGroup = groupFilter.trim().toLowerCase();
-
-  const scopedParties = useMemo(() => {
-    if (!cleanGroup) return parties;
-    return parties.filter(p => p.categoryKey === cleanGroup);
-  }, [parties, cleanGroup]);
 
   const filteredParties = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return scopedParties;
-    return scopedParties.filter(p => {
+    if (!q) return parties;
+    return parties.filter(p => {
       if (p.name.toLowerCase().includes(q)) return true;
-      if (p.category.toLowerCase().includes(q)) return true;
       if (p.phone && p.phone.includes(q)) return true;
+      if (p.groups.some(g => g.toLowerCase().includes(q))) return true;
       return false;
     });
-  }, [scopedParties, query]);
+  }, [parties, query]);
 
   const exactMatchExists = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return scopedParties.some(p => p.key === q);
-  }, [scopedParties, query]);
+    return parties.some(p => p.key === q);
+  }, [parties, query]);
 
-  function handlePick(name: string, resolvedCategory?: string) {
-    onSelect(name.trim(), resolvedCategory);
+  function handlePick(name: string) {
+    onSelect(name.trim());
     onClose();
   }
 
@@ -90,15 +72,11 @@ function AccountPickerContent({
       open
       onClose={onClose}
       title="Select Account"
-      description={
-        groupFilter.trim()
-          ? `Showing accounts in ${groupFilter.trim()}`
-          : 'Choose an existing account or create a new one'
-      }
+      description="Choose a person, shop, or account — or type a new name"
       zIndex={50}
     >
       <div className="space-y-4">
-        {/* Account Search / Create Input at the top */}
+        {/* Account Search / Create Input */}
         <div className="relative flex items-center">
           <Search
             size={15}
@@ -124,46 +102,11 @@ function AccountPickerContent({
           )}
         </div>
 
-        {/* Group Filter under Account search */}
-        <div>
-          <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-            <button
-              type="button"
-              onClick={() => setGroupFilter('')}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                !groupFilter.trim()
-                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                  : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-              }`}
-            >
-              All Groups
-            </button>
-
-            {categories.map(catName => {
-              const active = groupFilter.trim().toLowerCase() === catName.trim().toLowerCase();
-              return (
-                <button
-                  key={catName}
-                  type="button"
-                  onClick={() => setGroupFilter(catName)}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                    active
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                      : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                  }`}
-                >
-                  {catName}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
         {/* Create new account option when typed name doesn't match */}
         {!exactMatchExists && query.trim().length > 0 && (
           <button
             type="button"
-            onClick={() => handlePick(query.trim(), groupFilter.trim() || undefined)}
+            onClick={() => handlePick(query.trim())}
             className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border border-dashed border-[var(--accent)] bg-[var(--accent-surface)] text-[var(--accent-foreground)] text-left transition-colors hover:opacity-95"
           >
             <div className="w-9 h-9 rounded-xl bg-[var(--card)] grid place-items-center shrink-0">
@@ -174,9 +117,7 @@ function AccountPickerContent({
                 Create &quot;{query.trim()}&quot;
               </div>
               <div className="text-[11px] opacity-85">
-                {groupFilter.trim()
-                  ? `Add new account under ${groupFilter.trim()}`
-                  : 'Add as a new account'}
+                Add as a new account
               </div>
             </div>
           </button>
@@ -189,9 +130,7 @@ function AccountPickerContent({
               <User size={18} />
             </div>
             <div className="text-xs font-semibold text-[var(--foreground)]">
-              {groupFilter.trim()
-                ? `No accounts in "${groupFilter.trim()}"`
-                : 'No matching accounts'}
+              No matching accounts
             </div>
             <div className="text-[11px] text-[var(--muted-foreground)] mt-1">
               Type a name in the search box above to create one.
@@ -200,15 +139,15 @@ function AccountPickerContent({
         ) : (
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden divide-y divide-[var(--border)]">
             {filteredParties.map(p => {
-              const isSelected =
-                value.trim().toLowerCase() === p.key &&
-                (!cleanGroup || p.categoryKey === cleanGroup);
+              const isSelected = value.trim().toLowerCase() === p.key;
+              const owner = isOwnerParty(p.key);
+              const hasDebt = Math.abs(p.debtNet) > 0.005;
 
               return (
                 <button
-                  key={p.compositeKey}
+                  key={p.key}
                   type="button"
-                  onClick={() => handlePick(p.name, p.category)}
+                  onClick={() => handlePick(p.name)}
                   className={`w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
                     isSelected
                       ? 'bg-[var(--muted)]/80'
@@ -224,32 +163,43 @@ function AccountPickerContent({
                         <span className="text-sm font-semibold text-[var(--foreground)] truncate">
                           {p.name}
                         </span>
-                        {p.key.includes('owner') && (
+                        {owner && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--accent-surface)] text-[var(--accent-foreground)]">
                             Owner
                           </span>
                         )}
-                        {!cleanGroup && (
-                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-[var(--muted)] text-[var(--muted-foreground)] border border-[var(--border)]">
-                            {p.category}
-                          </span>
-                        )}
                       </div>
-                      {p.phone && (
-                        <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                          {p.phone}
+                      {(p.phone || p.groups.length > 0) && (
+                        <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">
+                          {p.phone ? p.phone : ''}
+                          {p.phone && p.groups.length > 0 ? ' · ' : ''}
+                          {p.groups.length > 0 ? p.groups.join(', ') : ''}
                         </div>
                       )}
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {Math.abs(p.net) > 0.005 && (
+                    {hasDebt && (
                       <span
                         className="num text-xs font-semibold"
-                        style={{ color: p.net > 0 ? 'var(--emerald)' : 'var(--rose)' }}
+                        style={{
+                          color: owner
+                            ? p.debtNet < 0
+                              ? 'var(--emerald)'
+                              : 'var(--rose)'
+                            : p.debtNet > 0
+                            ? 'var(--emerald)'
+                            : 'var(--rose)',
+                        }}
                       >
-                        {p.net > 0 ? `+${inr(p.net)}` : `-${inr(Math.abs(p.net))}`}
+                        {owner
+                          ? p.debtNet < 0
+                            ? `Biz owes ${inr(-p.debtNet)}`
+                            : `You owe ${inr(p.debtNet)}`
+                          : p.debtNet > 0
+                          ? `Owes ${inr(p.debtNet)}`
+                          : `Owe ${inr(Math.abs(p.debtNet))}`}
                       </span>
                     )}
                     {isSelected && (
