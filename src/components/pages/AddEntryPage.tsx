@@ -416,8 +416,8 @@ function AddEntryPageForm({
                 </div>
                 <div className="text-[11px] opacity-80 leading-snug">
                   {type === 'out'
-                    ? 'Batha, bills, shopping (no debt)'
-                    : 'Salary, sales, earnings (no debt)'}
+                    ? 'Batha, bills, shopping'
+                    : 'Salary, sales, earnings'}
                 </div>
               </button>
 
