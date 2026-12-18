@@ -167,8 +167,8 @@ function AddEntryPageForm({
 
   const [category, setCategory] = useState(
     editEntry
-      ? editEntry.category || DEFAULT_CATEGORY
-      : initialCategory || allCategoryNames[0] || DEFAULT_CATEGORY
+      ? editEntry.category || ''
+      : initialCategory || ''
   );
   const [creatingNewCategory, setCreatingNewCategory] = useState(false);
   const [party, setParty] = useState(editEntry ? editEntry.party : initialParty);
@@ -533,7 +533,7 @@ function AddEntryPageForm({
                 {allCategoryNames.map(catName => {
                   const isActive =
                     !creatingNewCategory &&
-                    resolvedCategory.toLowerCase() === catName.trim().toLowerCase();
+                    category.trim().toLowerCase() === catName.trim().toLowerCase();
                   return (
                     <button
                       key={catName}
