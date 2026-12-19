@@ -529,48 +529,43 @@ function AddEntryPageForm({
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {allCategoryNames.map(catName => {
-                  const isActive =
-                    !creatingNewCategory &&
-                    category.trim().toLowerCase() === catName.trim().toLowerCase();
-                  return (
-                    <button
-                      key={catName}
-                      type="button"
-                      onClick={() => handleCategorySelect(catName)}
-                      className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
-                        isActive
-                          ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
-                          : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--muted)]'
-                      }`}
-                    >
-                      {catName}
-                    </button>
-                  );
-                })}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreatingNewCategory(true);
-                    if (
-                      allCategoryNames.some(
-                        c => c.trim().toLowerCase() === category.trim().toLowerCase()
-                      )
-                    ) {
-                      setCategory('');
+              <div className="flex items-center gap-2">
+                <select
+                  value={creatingNewCategory ? '__new__' : category}
+                  onChange={e => {
+                    const nextValue = e.target.value;
+                    if (nextValue === '__new__') {
+                      setCreatingNewCategory(true);
+                      if (
+                        allCategoryNames.some(
+                          c => c.trim().toLowerCase() === category.trim().toLowerCase()
+                        )
+                      ) {
+                        setCategory('');
+                      }
+                    } else {
+                      handleCategorySelect(nextValue);
                     }
                   }}
-                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border border-dashed transition-colors ${
-                    creatingNewCategory
-                      ? 'bg-[var(--accent-surface)] text-[var(--accent-foreground)] border-[var(--accent)]'
-                      : 'bg-transparent text-[var(--accent-foreground)] border-[var(--border)] hover:border-[var(--accent)]'
-                  }`}
+                  className="flex-1 min-w-0 h-11 bg-[var(--card)] border border-[var(--input)] rounded-xl px-3 text-sm font-medium text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+                  aria-label="Select group"
                 >
-                  <Plus size={12} />
-                  <span>New</span>
-                </button>
+                  <option value="" disabled>
+                    Select a group
+                  </option>
+                  {allCategoryNames.map(catName => (
+                    <option key={catName} value={catName}>
+                      {catName}
+                    </option>
+                  ))}
+                  {category.trim() &&
+                    !allCategoryNames.some(
+                      c => c.trim().toLowerCase() === category.trim().toLowerCase()
+                    ) && (
+                      <option value={category}>{category}</option>
+                    )}
+                  <option value="__new__">+ Create new group</option>
+                </select>
               </div>
 
               {(creatingNewCategory ||
